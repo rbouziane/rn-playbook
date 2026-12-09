@@ -66,6 +66,24 @@ npx babel <fichier> --plugins babel-plugin-react-compiler
 - **Ressources chargées par nom depuis JS** (`res/raw` de `react-native-sound`, etc.) : le shrinker ne les voit pas et les supprime. Avec AGP 9 (shrinker intégré à R8), un `res/raw/keep.xml` (`tools:keep`, même avec noms explicites et `shrinkMode="safe"`) a été **ignoré** — constaté sur La Bombinette. Si l'app a de telles ressources : pas de `shrinkResources`, ou vérifier l'APK (`aapt2 dump resources app-release.apk | grep raw/`) avant de livrer
 
 - Les règles keep spécifiques vivent dans `android/app/proguard-rules.pro` (exigées par les docs des SDKs concernés)
+- Règles à poser dès le bootstrap pour le socle :
+
+  ```pro
+  # react-native-config lit les champs de BuildConfig par réflexion.
+  -keep class com.monprojet.BuildConfig { *; }
+
+  # @d11/react-native-fast-image (Glide).
+  -keep public class com.dylanvann.fastimage.* {*;}
+  -keep public class com.dylanvann.fastimage.** {*;}
+  -keep public class * implements com.bumptech.glide.module.GlideModule
+  -keep public class * extends com.bumptech.glide.module.AppGlideModule
+  -keep public enum com.bumptech.glide.load.ImageHeaderParser$** {
+    **[] $VALUES;
+    public *;
+  }
+  ```
+
+  `com.monprojet` = le `namespace` de `android/app/build.gradle`. Sans la règle `BuildConfig`, R8 est libre de supprimer la classe (ses champs sont des constantes qu'il inline) : `react-native-config` ne la trouve plus et renvoie `{}` en release, avec un simple warning dans logcat. Les autres paquets du socle (Reanimated, Worklets, gesture-handler, screens, svg, Crashlytics) embarquent leurs propres règles (`consumerProguardFiles`)
 - Si un crash release pointe une classe manquante (`ClassNotFoundException`), ajouter la règle `-keep` du SDK concerné dans ce fichier — **ne jamais désactiver R8 globalement**
 - **QA sur build release obligatoire** après tout ajout de SDK natif (les comportements debug ≠ release : minification, console strippée, dev menu absent)
 

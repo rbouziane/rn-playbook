@@ -198,14 +198,71 @@ Poser les trois environnements **avant la première feature** : rétro-ajouter d
 
 Les paquets seuls ne suffisent pas — sans les fichiers de config, l'app crashe au boot :
 
-- `google-services.json` → `android/app/`, + plugin `com.google.gms.google-services` déclaré dans les `build.gradle` (racine et app)
-- `GoogleService-Info.plist` → **ajouté au target via Xcode**, pas juste déposé dans le dossier `ios/` (sinon absent du bundle, crash uniquement en build device)
+- Android : plugins `com.google.gms.google-services` **et** `com.google.firebase.crashlytics` — `classpath` dans le `build.gradle` racine, `apply plugin` dans celui de l'app. Le second est exigé par `@react-native-firebase/crashlytics` (c'est lui qui envoie le mapping R8 des builds release). Versions : celles de `sdkVersions.android` dans `node_modules/@react-native-firebase/app/package.json` (`gmsGoogleServicesGradle`, `firebaseCrashlyticsGradle`)
+- iOS : `import FirebaseCore` + `FirebaseApp.configure()` en tête de `application(_:didFinishLaunchingWithOptions:)` dans `AppDelegate.swift`. Ni le template ni react-native-firebase ne l'ajoutent (seul le plugin Expo le fait) : sans cet appel, l'app Firebase par défaut n'existe pas côté natif
+- Fichiers de config (`google-services.json`, `GoogleService-Info.plist`) : un par environnement, rangés par flavor côté Android et copiés par une build phase côté iOS → [`environment.md`](./environment.md#firebase--fichiers-de-config-par-environnement). Tant qu'ils manquent, le build échoue — c'est voulu
 - iOS : `use_frameworks! :linkage => :dynamic` dans le `Podfile`, à la place du bloc `USE_FRAMEWORKS` du template. Le SDK Firebase iOS (13+) n'est plus distribué qu'en Swift Package ; en linkage statique, chaque pod react-native-firebase en embarque sa propre copie et le link casse en symboles dupliqués — `pod install` refuse d'ailleurs de continuer sans. La variable d'environnement `USE_FRAMEWORKS=dynamic` marche aussi mais doit être posée à chaque `pod install`, CI comprise : la ligne du `Podfile` est le fix durable
-- Un projet Firebase par environnement : ces fichiers se rangent par flavor et s'injectent en CI (cf. [`environment.md`](./environment.md#firebase--fichiers-de-config-par-environnement))
 
 ### `jest.setup.js`
 
 Mocker **une fois** les modules natifs (MMKV, keychain, crashlytics, reanimated, gesture-handler) et les déclarer dans `setupFiles` — jamais de mock natif recopié par fichier de test (cf. [`testing.md`](./testing.md#fixtures--mocks)).
+
+```js
+// jest.config.js
+module.exports = {
+  preset: '@react-native/jest-preset',
+  setupFiles: ['./jest.setup.js'],
+  resolver: 'react-native-reanimated/jest/resolver',
+  transformIgnorePatterns: [
+    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|react-native-.*|@react-native-.*|@react-navigation)/)',
+  ],
+};
+```
+
+- **`resolver`** : sans lui, Reanimated et Worklets chargent leur entrée native sous Jest et le mock plante au chargement (`Cannot read properties of undefined (reading 'loadUnpackersWithCode')`)
+- **`transformIgnorePatterns`** : le preset ne transforme que `react-native` et `@react-native/*`. Le mock de Reanimated est livré en TypeScript, d'autres libs en ESM : sans élargir le motif, `SyntaxError: Cannot use import statement outside a module`
+
+```js
+// jest.setup.js
+import 'react-native-gesture-handler/jestSetup';
+
+jest.mock('react-native-reanimated', () =>
+  require('react-native-reanimated/mock'),
+);
+
+// MMKV bascule seul sur une instance en mémoire sous Jest ; seul son import Nitro doit être neutralisé.
+jest.mock('react-native-nitro-modules', () => ({
+  NitroModules: { createHybridObject: jest.fn() },
+}));
+
+jest.mock('react-native-keychain', () => ({
+  setGenericPassword: jest.fn(() => Promise.resolve(false)),
+  getGenericPassword: jest.fn(() => Promise.resolve(false)),
+  hasGenericPassword: jest.fn(() => Promise.resolve(false)),
+  resetGenericPassword: jest.fn(() => Promise.resolve(true)),
+}));
+
+jest.mock('@react-native-firebase/crashlytics', () => {
+  const instance = { log: jest.fn(), recordError: jest.fn() };
+
+  return {
+    getCrashlytics: jest.fn(() => instance),
+    log: jest.fn(),
+    recordError: jest.fn(),
+  };
+});
+
+// Les valeurs d'env sont compilées dans le binaire : les tests reçoivent une config dev fixe.
+jest.mock('react-native-config', () => {
+  const config = { ENV_NAME: 'dev', API_URL: 'https://api.test' };
+
+  return { __esModule: true, default: config, Config: config };
+});
+```
+
+- **MMKV** (≥ 4) n'a pas besoin de mock : il détecte Jest et sert une instance en mémoire. Mais `react-native-nitro-modules` appelle `TurboModuleRegistry.getEnforcing('NitroModules')` dès l'import, d'où le stub
+- **`react-native-config`** est mocké pour que `~shared/constants/Env` (qui `throw` sur une clé manquante) reste importable dans les tests. Garder les clés du mock alignées sur `.env.example`
+- **Keychain** et **Crashlytics** n'ont pas de mock officiel : compléter les mocks avec les fonctions effectivement utilisées par l'app
 
 ### Android release
 

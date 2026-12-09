@@ -149,6 +149,22 @@ Un script par environnement et par plateforme. Le `.env` n'a pas à y figurer : 
 
 Côté Android, `--appIdSuffix` sur chaque flavor qui porte un `applicationIdSuffix` : le CLI lit l'`applicationId` du `defaultConfig` sans le suffixe du flavor. Sans le flag, il installe le bon APK mais lance l'application de prod (ou échoue si elle n'est pas installée).
 
+Si les identifiants ne suivent pas le schéma `<prod>.<suffixe>` (ex. `com.monprojet.dev.app` pour un prod `com.monprojet.app`), un suffixe ne peut pas les produire : chaque flavor déclare son propre `applicationId`, et le script passe l'identifiant complet avec `--appId` :
+
+```gradle
+productFlavors {
+    dev     { dimension "env"; applicationId "com.monprojet.dev.app" }
+    preprod { dimension "env"; applicationId "com.monprojet.preprod.app" }
+    prod    { dimension "env" }  // applicationId du defaultConfig : com.monprojet.app
+}
+```
+
+```json
+"android:dev": "react-native run-android --mode=devDebug --appId=com.monprojet.dev.app"
+```
+
+Le `namespace` ne bouge pas : c'est le package du code Kotlin et de `BuildConfig` (et donc de la règle R8 de `react-native-config`), indépendant de l'identifiant publié.
+
 Côté iOS, `--scheme` **et** `--mode` : le scheme seul laisse le CLI sur sa configuration par défaut, qui n'existe plus une fois `Debug`/`Release` remplacées par les configurations d'environnement.
 
 Supprimer les scripts `android` et `ios` du template : sans `--mode`, ils visent `debug` / `Debug`, qui n'existent plus.
@@ -214,7 +230,99 @@ Si une clé tierce doit absolument vivre côté client (SDK qui l'exige), la tra
 
 ## Firebase & fichiers de config par environnement
 
-Un projet Firebase par environnement → un `google-services.json` / `GoogleService-Info.plist` par environnement, rangés par flavor (`android/app/src/preprod/google-services.json`) ou sélectionnés par une build phase iOS selon la configuration. Ces fichiers ne se committent pas quand ils portent plusieurs environnements : la CI les injecte.
+Un projet Firebase par environnement → un `google-services.json` / `GoogleService-Info.plist` par environnement, déclarés avec l'identifiant de l'environnement (`com.monprojet.preprod`…). Ces fichiers ne se committent pas : la CI les injecte.
+
+**Variante acceptée : un seul projet Firebase, une app par environnement.** Le `google-services.json` du projet liste alors les trois apps : **un seul fichier**, dans `android/app/google-services.json` (pas de copie par flavor), et le plugin retient le client dont le `package_name` correspond à l'`applicationId` du variant. Côté iOS il reste un plist par app, rangé et copié comme ci-dessous. `.gitignore` : `android/app/google-services.json` à la place du motif par flavor. Crashlytics et Analytics restent séparés par app dans la console ; ce qui est **partagé**, ce sont les données et réglages de niveau projet (Auth, Firestore, Storage, paramètres Remote Config) — un build dev écrit dans la même base que la prod, et un paramètre Remote Config se différencie par une condition sur l'app. À réserver aux projets qui n'utilisent Firebase que pour Crashlytics / Analytics / Remote Config.
+
+```
+android/app/src/dev/google-services.json
+android/app/src/preprod/google-services.json
+android/app/src/prod/google-services.json
+ios/Firebase/dev/GoogleService-Info.plist
+ios/Firebase/preprod/GoogleService-Info.plist
+ios/Firebase/prod/GoogleService-Info.plist
+```
+
+```gitignore
+android/app/src/*/google-services.json
+ios/Firebase/*/GoogleService-Info.plist
+```
+
+**Android** : rien à configurer, le plugin `com.google.gms.google-services` cherche de lui-même dans `src/<flavor>/`. Il échoue au build si le fichier du variant manque, en listant les chemins cherchés.
+
+**iOS** : les plists ne sont **pas** ajoutés au target (un seul fichier du même nom peut finir dans le bundle). Une build setting `APP_ENV` (`dev` / `preprod` / `prod`) par configuration de la target app, et une build phase *Run Script* placée juste après *Copy Bundle Resources* — donc avant les scripts `[RNFB]` qui lisent le plist :
+
+```sh
+SOURCE="${PROJECT_DIR}/Firebase/${APP_ENV}/GoogleService-Info.plist"
+if [ ! -f "$SOURCE" ]; then
+  echo "error: Missing $SOURCE (Firebase config for the ${APP_ENV} environment)."
+  exit 1
+fi
+cp "$SOURCE" "${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist"
+```
+
+Déclarer `$(PROJECT_DIR)/Firebase/$(APP_ENV)/GoogleService-Info.plist` en *Input File* et `$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleService-Info.plist` en *Output File* : obligatoire si `ENABLE_USER_SCRIPT_SANDBOXING` est activé, et Xcode ne relance la phase que si l'entrée change.
+
+## Remote Config
+
+Config **modifiable sans release** (feature flags, seuils, mise à jour forcée), lue au runtime — à l'inverse du `.env`, compilé dans le binaire. Ni secret, ni valeur dont l'absence casse l'app.
+
+```sh
+yarn add @react-native-firebase/remote-config   # même version que @react-native-firebase/app
+cd ios && bundle exec pod install
+```
+
+Paquet natif : rebuild complet. Le SDK iOS passe par Swift Package comme le reste de Firebase (linkage dynamique déjà requis, cf. [`new-project.md`](./new-project.md#firebase)).
+
+Même principe que `~shared/constants/Env` : **une seule porte typée**, jamais `getValue(remoteConfig, 'xxx')` dispersé dans les composants.
+
+```ts
+// app/shared/services/remoteConfig.ts
+import {
+  getCrashlytics,
+  recordError,
+} from '@react-native-firebase/crashlytics';
+import {
+  fetchAndActivate,
+  getBoolean,
+  getRemoteConfig,
+} from '@react-native-firebase/remote-config';
+
+import { ENV } from '~shared/constants/Env';
+
+const DEFAULTS = {
+  force_update: false,
+};
+
+const remoteConfig = getRemoteConfig();
+
+export const initRemoteConfig = async (): Promise<void> => {
+  remoteConfig.defaultConfig = DEFAULTS;
+  remoteConfig.settings = {
+    minimumFetchIntervalMillis: ENV.isProd ? 60 * 60 * 1000 : 0,
+    fetchTimeoutMillis: 10 * 1000,
+  };
+
+  try {
+    await fetchAndActivate(remoteConfig);
+  } catch (error: any) {
+    console.error(`[Error] remoteConfig: ${error.message}`);
+    recordError(getCrashlytics(), error, '[Error] remoteConfig');
+  }
+};
+
+export const REMOTE_CONFIG = {
+  isForceUpdate: () => getBoolean(remoteConfig, 'force_update'),
+};
+```
+
+Règles :
+
+- **Valeurs par défaut dans le code** (`DEFAULTS`), pour chaque clé : premier lancement, hors-ligne et fetch en échec retombent dessus. Une clé sans défaut renvoie `false` / `0` / `''` sans erreur
+- `initRemoteConfig()` une fois au boot, **sans bloquer le rendu** sur le réseau ; un échec de fetch se logue mais ne casse rien (les défauts restent actifs)
+- `minimumFetchIntervalMillis` à `0` hors prod pour voir un changement de la console immédiatement ; en prod, une valeur courte fait refuser les fetchs par Firebase (*throttling*)
+- Clés en `snake_case`, identiques dans `DEFAULTS` et dans la console Firebase ; ajout d'une clé = défaut + accesseur typé + paramètre console, dans le même commit
+- Tests : mocker `@react-native-firebase/remote-config` dans `jest.setup.js` (`getRemoteConfig`, `fetchAndActivate`, les `getXxx` utilisés)
 
 ## CI
 
