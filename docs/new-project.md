@@ -74,6 +74,8 @@ Créer `app/` et y déplacer `App.tsx`. La structure cible (features, shared, na
 
 Supprimer le `__tests__/` du template dans la foulée : les tests sont colocalisés, il n'y a pas de dossier de tests global (cf. [`testing.md`](./testing.md#localisation--naming)).
 
+C'était le seul test du projet : passer le script `test` à `"jest --passWithNoTests"`, sinon `jest` sort en erreur (*No tests found*) et `yarn quality` reste rouge jusqu'au premier test colocalisé.
+
 L'alias se déclare à deux endroits, sous peine d'un typecheck vert et d'un runtime cassé :
 
 ```json
@@ -168,7 +170,17 @@ const config = {
 };
 ```
 
-Déclarer aussi le module `*.svg` dans un `app/types/svg.d.ts` pour que TypeScript suive.
+Déclarer aussi le module `*.svg` dans un `app/types/svg.d.ts` pour que TypeScript suive :
+
+```ts
+declare module '*.svg' {
+  import type { FC } from 'react';
+  import type { SvgProps } from 'react-native-svg';
+
+  const content: FC<SvgProps>;
+  export default content;
+}
+```
 
 ### `react-native.config.js`
 
