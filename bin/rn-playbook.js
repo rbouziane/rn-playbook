@@ -14,6 +14,7 @@ const DIM = '\x1b[2m';
 const RESET = '\x1b[0m';
 
 const ESLINT_REF = "require.resolve('rn-playbook/eslint')";
+const PRETTIER_EXTEND = 'plugin:prettier/recommended';
 const QUALITY_SCRIPTS = {
   lint: 'eslint .',
   'lint:fix': 'eslint . --fix',
@@ -179,7 +180,49 @@ function findExtendsArray(content) {
   return null;
 }
 
-// Branche la config ESLint du playbook, uniquement dans un .eslintrc.js/.cjs à `extends` tableau.
+// Découpe le contenu d'un tableau littéral en éléments de premier niveau (virgules hors chaînes et parenthèses).
+function splitTopLevel(inner) {
+  const items = [];
+  let depth = 0;
+  let quote = null;
+  let current = '';
+  for (let i = 0; i < inner.length; i += 1) {
+    const c = inner[i];
+    if (quote) {
+      if (c === '\\') {
+        current += c + (inner[i + 1] || '');
+        i += 1;
+        continue;
+      }
+      if (c === quote) {
+        quote = null;
+      }
+    } else if (c === "'" || c === '"' || c === '`') {
+      quote = c;
+    } else if ('([{'.includes(c)) {
+      depth += 1;
+    } else if (')]}'.includes(c)) {
+      depth -= 1;
+    } else if (c === ',' && depth === 0) {
+      items.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += c;
+  }
+  if (current.trim() !== '') {
+    items.push(current.trim());
+  }
+  return items.filter((item) => item !== '');
+}
+
+// Tableau multi-ligne au format Prettier, indenté d'un cran sous la clé `extends`.
+function formatArray(items, keyIndent) {
+  const lines = items.map((item) => `${keyIndent}  ${item},`).join('\n');
+  return `[\n${lines}\n${keyIndent}]`;
+}
+
+// Branche la config ESLint du playbook dans un .eslintrc.js/.cjs, `extends` en tableau ou en string.
 function patchEslint() {
   const jsCandidates = ['.eslintrc.js', '.eslintrc.cjs']
     .map((f) => path.join(cwd, f))
@@ -204,12 +247,38 @@ function patchEslint() {
     return { status: 'already', file };
   }
 
+  const key = content.match(/^([ \t]*)extends\s*:\s*/m);
+  if (!key) {
+    return { status: 'manual', reason: 'no-extends-array', file };
+  }
+  const keyIndent = key[1];
+  const valueStart = key.index + key[0].length;
+
+  // `extends: '@react-native'` (template RN CLI) → [base, prettier, rn-playbook], la forme du README.
+  const str = content.slice(valueStart).match(/^(['"])([^'"\n]+)\1/);
+  if (str) {
+    const items = str[2] === '@react-native' ? [str[0], `'${PRETTIER_EXTEND}'`, ESLINT_REF] : [str[0], ESLINT_REF];
+    const replacement = formatArray(items, keyIndent);
+    content = content.slice(0, valueStart) + replacement + content.slice(valueStart + str[0].length);
+    fs.writeFileSync(target, content);
+    return { status: 'patched', file };
+  }
+
   const arr = findExtendsArray(content);
   if (!arr) {
     return { status: 'manual', reason: 'no-extends-array', file };
   }
 
   const inner = content.slice(arr.arrStart + 1, arr.arrEnd);
+
+  // Tableau vide ou sur une seule ligne → réécrit en multi-ligne.
+  if (!inner.includes('\n')) {
+    const replacement = formatArray([...splitTopLevel(inner), ESLINT_REF], keyIndent);
+    content = content.slice(0, arr.arrStart) + replacement + content.slice(arr.arrEnd + 1);
+    fs.writeFileSync(target, content);
+    return { status: 'patched', file };
+  }
+
   let lastNonWs = -1;
   for (let i = inner.length - 1; i >= 0; i -= 1) {
     if (!/\s/.test(inner[i])) {
@@ -221,18 +290,18 @@ function patchEslint() {
   let insertPos;
   let insertText;
   if (lastNonWs === -1) {
-    // Tableau vide.
     insertPos = arr.arrStart + 1;
-    insertText = `\n  ${ESLINT_REF},\n`;
+    insertText = `\n${keyIndent}  ${ESLINT_REF},\n${keyIndent}`;
+    content = content.slice(0, insertPos) + insertText + content.slice(arr.arrEnd);
   } else {
     insertPos = arr.arrStart + 1 + lastNonWs + 1;
     const needComma = inner[lastNonWs] !== ',';
     const lineStart = inner.lastIndexOf('\n', lastNonWs) + 1;
     const lineIndent = (inner.slice(lineStart, lastNonWs + 1).match(/^(\s*)/) || [, '  '])[1];
     insertText = `${needComma ? ',' : ''}\n${lineIndent}${ESLINT_REF},`;
+    content = content.slice(0, insertPos) + insertText + content.slice(insertPos);
   }
 
-  content = content.slice(0, insertPos) + insertText + content.slice(insertPos);
   fs.writeFileSync(target, content);
   return { status: 'patched', file };
 }
@@ -291,6 +360,22 @@ function init() {
           : `extends non détecté dans ${eslint.file}`;
     log(`${YELLOW}•${RESET} ESLint — ${detail}`);
     manual.push(`.eslintrc.js — ajouter ${DIM}${ESLINT_REF}${RESET} en fin de extends (après @react-native)`);
+  }
+
+  // `plugin:prettier/recommended` exige eslint-plugin-prettier, que le template RN ne fournit pas.
+  if (eslint.status !== 'manual') {
+    const eslintFile = path.join(cwd, eslint.file);
+    const usesPrettier = fs.readFileSync(eslintFile, 'utf8').includes(PRETTIER_EXTEND);
+    let hasPlugin = true;
+    try {
+      require.resolve('eslint-plugin-prettier', { paths: [cwd] });
+    } catch (e) {
+      hasPlugin = false;
+    }
+    if (usesPrettier && !hasPlugin) {
+      log(`${YELLOW}!${RESET} ${eslint.file} — ${PRETTIER_EXTEND} sans eslint-plugin-prettier installé`);
+      manual.push(`yarn add -D eslint-plugin-prettier@^4 ${DIM}(v4 avec Prettier 2, v5 avec Prettier 3)${RESET}`);
+    }
   }
 
   // Scripts package.json.
