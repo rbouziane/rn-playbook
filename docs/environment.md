@@ -21,7 +21,7 @@ Le détail ci-dessous. Bootstrap initial → [`new-project.md`](./new-project.md
 
 ```sh
 yarn add react-native-config
-cd ios && pod install
+cd ios && bundle exec pod install
 ```
 
 Paquet natif : rebuild complet obligatoire (cf. [`build-release.md`](./build-release.md#installer-un-paquet-natif--procédure)). Un changement de valeur dans un `.env` est **aussi** un changement natif : il faut rebuilder, un reload Metro ne suffit pas.

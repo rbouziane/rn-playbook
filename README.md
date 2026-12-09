@@ -7,9 +7,11 @@ L'index de la doc est [`docs/REACT-NATIVE.md`](./docs/REACT-NATIVE.md).
 ## Installation dans un projet
 
 ```sh
-yarn add -D rbouziane/rn-playbook
+yarn add -D "rn-playbook@github:rbouziane/rn-playbook"
 npx rn-playbook init
 ```
+
+Le specifier complet est requis : Yarn ≥ 2 refuse la forme courte `rbouziane/rn-playbook` (`didn't match the required format (package-name@range)`).
 
 Projet créé from scratch : la séquence complète (init CLI, arborescence, socle de dépendances, babel/metro) est dans [`docs/new-project.md`](./docs/new-project.md).
 
@@ -18,14 +20,16 @@ Projet créé from scratch : la séquence complète (init CLI, arborescence, soc
 - copie l'agent `rn-reviewer` et la commande `/review` dans `.claude/` ;
 - installe les permissions Claude (allowlist RN + `codebase-memory`, `git push` bloqué) dans `.claude/settings.local.json` — **non commité**, ajouté au `.gitignore` ; fusionné sans écraser tes règles perso ;
 - crée `CLAUDE.md` depuis le template s'il n'existe pas (jamais écrasé) ;
-- ajoute `require.resolve('rn-playbook/eslint')` en fin de `extends` dans `.eslintrc.js`/`.cjs` ;
+- ajoute `require.resolve('rn-playbook/eslint')` en fin de `extends` dans `.eslintrc.js`/`.cjs` ; un `extends: '@react-native'` en string (celui du template RN CLI) est converti en tableau `['@react-native', 'plugin:prettier/recommended', …]`, et `init` signale `eslint-plugin-prettier` s'il n'est pas installé ;
 - ajoute les scripts qualité manquants dans `package.json` (les scripts existants sont conservés).
 
-Cas où `init` s'abstient et affiche une instruction manuelle plutôt que risquer d'abîmer une config : ESLint en config JSON/YAML/flat ou avec un `extends` en string, et `package.json` absent. Les étapes détaillées ci-dessous décrivent ces branchements pour les faire à la main au besoin.
+Cas où `init` s'abstient et affiche une instruction manuelle plutôt que risquer d'abîmer une config : ESLint en config JSON/YAML/flat ou sans `extends`, et `package.json` absent. Les étapes détaillées ci-dessous décrivent ces branchements pour les faire à la main au besoin.
 
 ### 1. ESLint
 
 Dans `.eslintrc.js`, étendre la config **après** la base React Native (elle fournit les plugins) :
+
+`plugin:prettier/recommended` vient de `eslint-plugin-prettier`, absent du template RN : `yarn add -D eslint-plugin-prettier@^4` (v4 tant que le projet est sur Prettier 2, v5 avec Prettier 3).
 
 ```js
 module.exports = {

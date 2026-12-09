@@ -119,5 +119,5 @@ Le `&&` fait échouer la commande dès la première étape en erreur : inutile d
 
 - Committer `yarn.lock` à chaque changement de dépendance.
 - Épingler les versions sensibles (natif, RN, navigation) ; laisser `^` sur le reste.
-- Après un `yarn add` touchant du natif iOS : `cd ios && pod install` — procédure complète dans [`build-release.md`](./build-release.md#installer-un-paquet-natif--procédure).
+- Après un `yarn add` touchant du natif iOS : `cd ios && bundle exec pod install` — procédure complète dans [`build-release.md`](./build-release.md#installer-un-paquet-natif--procédure).
 - Nettoyer les dépendances mortes plutôt que les laisser traîner.

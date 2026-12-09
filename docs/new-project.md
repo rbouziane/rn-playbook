@@ -4,12 +4,12 @@ Bootstrap d'un projet React Native + TypeScript conforme au playbook, de la gén
 
 ## Règles en bref
 
-- **Pas d'Expo** : `npx @react-native-community/cli@latest init MonProjet --version <x.y.z> --pm yarn` — RN nu, config native accessible
+- **Pas d'Expo** : `npx @react-native-community/cli@latest init MonProjet --version <x.y.z> --pm yarn --install-pods false` — RN nu, config native accessible, iOS sur CocoaPods
 - Version de RN dictée par **reanimated**, jamais par `latest` : son `peerDependencies` se vérifie **avant** de générer
 - Nom du projet en **PascalCase ASCII** sans tiret ni chiffre initial : il devient le module natif, le scheme Xcode et l'`applicationId`
-- Playbook branché **avant la première ligne de code** : `yarn add -D rbouziane/rn-playbook && npx rn-playbook init`
+- Playbook branché **avant la première ligne de code** : `yarn add -D "rn-playbook@github:rbouziane/rn-playbook" && npx rn-playbook init`
 - Tout le code applicatif vit sous **`app/`**, importé via l'alias `~` — jamais de source à la racine
-- Socle de dépendances installé **en une passe**, puis `pod install` + rebuild natif complet
+- Socle de dépendances installé **en une passe**, puis `bundle exec pod install` + rebuild natif complet
 - Ordre des plugins babel non négociable : **react-compiler en premier, worklets/reanimated en dernier**
 - Bootstrap terminé = `yarn quality` vert + build **release** lancé sur les deux plateformes
 
@@ -28,7 +28,7 @@ npm info react-native-reanimated peerDependencies
 Générer la version la plus haute que ce range couvre, en la passant explicitement :
 
 ```sh
-npx @react-native-community/cli@latest init MonProjet --version <x.y.z> --pm yarn
+npx @react-native-community/cli@latest init MonProjet --version <x.y.z> --pm yarn --install-pods false
 cd MonProjet
 ```
 
@@ -36,7 +36,9 @@ Hors range, `yarn add` sort une erreur de peer sans recouvrement et le build nat
 
 - `npx react-native init` est **mort** : le template est passé au CLI communautaire, seule commande valable aujourd'hui
 - `--pm yarn` évite le `package-lock.json` que le playbook interdit (cf. [`best-practices.md`](./best-practices.md#gestionnaire-de-paquets--yarn-jamais-npm))
+- `--install-pods false` garde iOS sur **CocoaPods** sans installer les pods (ils s'installent après le socle, étape 4). Sans ce flag, le CLI génère depuis RN 0.87 un projet iOS en **Swift Package Manager**, que le reste du playbook (Podfile, `pod install`, configurations par environnement) ne couvre pas. `--skip-spm` force aussi CocoaPods, mais installe les pods tout de suite
 - Vérifier que la **New Architecture** est active (`newArchEnabled=true` dans `android/gradle.properties`) — elle l'est par défaut, ne pas la désactiver pour faire passer un paquet non compatible : c'est le paquet qu'on remplace
+- Vérifier que l'**edge-to-edge** Android est actif (`edgeToEdgeEnabled=true` dans `android/gradle.properties`) — il l'est par défaut ; c'est lui qui remplace le paquet `react-native-edge-to-edge`, déprécié (cf. [`platform.md`](./platform.md#edge-to-edge--safe-areas))
 - Premier commit du template **tel quel**, avant toute modification : le diff du bootstrap reste lisible
 
 Yarn 4 (Berry) : imposer `nodeLinker: node-modules` dans `.yarnrc.yml`. Metro et CocoaPods ne savent pas résoudre PnP — sans ça, le build natif casse sans message exploitable.
@@ -56,11 +58,15 @@ git checkout -b develop
 ## 2. Brancher le playbook
 
 ```sh
-yarn add -D rbouziane/rn-playbook
+yarn add -D "rn-playbook@github:rbouziane/rn-playbook"
 npx rn-playbook init
 ```
 
+Le specifier complet est requis : Yarn ≥ 2 (celui du template) refuse la forme courte `rbouziane/rn-playbook` (`didn't match the required format (package-name@range)`).
+
 `init` installe la config ESLint, le `CLAUDE.md`, les assets Claude et les scripts qualité — détail et branchements manuels dans le [README](../README.md#installation-dans-un-projet). Remplir les placeholders `<...>` du `CLAUDE.md` généré dans la foulée : stack réelle, scopes de commit, specs.
+
+La base ESLint étendue inclut `plugin:prettier/recommended`, que le template ne fournit pas : ajouter `yarn add -D eslint-plugin-prettier@^4`. La v4 tant que le template est sur Prettier 2 (2.8.8 en RN 0.88) ; la v5 exige Prettier 3.
 
 ## 3. Poser l'arborescence et l'alias `~`
 
@@ -93,15 +99,15 @@ Mettre à jour l'`index.js` racine pour pointer sur `./app/App`.
 
 ## 4. Installer le socle
 
-Une seule passe, puis `cd ios && pod install`. Chaque ligne est imposée par une convention — pas de substitution sans mise à jour de la doc correspondante.
+Une seule passe, puis `cd ios && bundle exec pod install` (la version de CocoaPods du `Gemfile`, pas celle du système). Chaque ligne est imposée par une convention — pas de substitution sans mise à jour de la doc correspondante.
 
 | Domaine | Paquets | Doc |
 | --- | --- | --- |
 | Navigation | `@react-navigation/native` `@react-navigation/native-stack` `react-native-screens` `react-native-safe-area-context` | [`navigation.md`](./navigation.md) |
 | Animations & gestes | `react-native-reanimated` `react-native-gesture-handler` | [`animations.md`](./animations.md) |
 | Data | `@tanstack/react-query` `axios` | [`data-fetching.md`](./data-fetching.md) |
-| Storage | `react-native-mmkv` `react-native-keychain` | [`storage.md`](./storage.md) |
-| Listes & UI | `@shopify/flash-list` `react-native-edge-to-edge` `react-native-skeleton-placeholder` | [`performance.md`](./performance.md), [`platform.md`](./platform.md), [`skeletons.md`](./skeletons.md) |
+| Storage | `react-native-mmkv` `react-native-nitro-modules` (peer obligatoire de MMKV ≥ 4) `react-native-keychain` | [`storage.md`](./storage.md) |
+| Listes & UI | `@shopify/flash-list` `react-native-skeleton-placeholder` | [`performance.md`](./performance.md), [`skeletons.md`](./skeletons.md) |
 | Assets | `react-native-svg` `@d11/react-native-fast-image` + `-D react-native-svg-transformer` `react-native-asset` | [`assets.md`](./assets.md) |
 | i18n | `i18n-js` + `react-native-localize` (locale device) | [`i18n.md`](./i18n.md) |
 | Formulaires | `react-hook-form` (dès ~3 champs interdépendants) | [`forms.md`](./forms.md) |
@@ -109,6 +115,8 @@ Une seule passe, puis `cd ios && pod install`. Chaque ligne est imposée par une
 | Environnements | `react-native-config` | [`environment.md`](./environment.md) |
 | Build | `-D babel-plugin-react-compiler` `babel-plugin-transform-remove-console` `babel-plugin-module-resolver` | [`build-release.md`](./build-release.md) |
 | Tests | `-D @testing-library/react-native` `test-renderer` | [`testing.md`](./testing.md) |
+
+Depuis RN 0.79, `pod install` affiche un avis de dépréciation qui renvoie vers `yarn ios`. Ne pas suivre cette piste pour installer les pods : en RN 0.88, `yarn ios --force-pods` / `--only-pods` déduit la New Architecture d'un flag que RN ne pose plus dans le projet Pods, lance donc `pod install` avec `RCT_NEW_ARCH_ENABLED=0`, et les paquets qui exigent la New Architecture (`@react-native-firebase/app`) font échouer l'installation. `bundle exec pod install` reste la commande.
 
 Tout paquet natif ajouté ensuite suit la [procédure d'installation](./build-release.md#installer-un-paquet-natif--procédure) : compatibilité New Architecture, `pod install`, rebuild complet, QA release.
 
@@ -127,7 +135,10 @@ module.exports = api => {
     presets: ['module:@react-native/babel-preset'],
     plugins: [
       ['babel-plugin-react-compiler', { target: '19' }],
-      ['module-resolver', { root: ['./app'], alias: { '^~(.+)': './app/\\1' } }],
+      [
+        'module-resolver',
+        { root: ['./app'], alias: { '^~(.+)': './app/\\1' } },
+      ],
       ...(isProduction
         ? [['transform-remove-console', { exclude: ['error', 'warn'] }]]
         : []),
@@ -177,6 +188,7 @@ Les paquets seuls ne suffisent pas — sans les fichiers de config, l'app crashe
 
 - `google-services.json` → `android/app/`, + plugin `com.google.gms.google-services` déclaré dans les `build.gradle` (racine et app)
 - `GoogleService-Info.plist` → **ajouté au target via Xcode**, pas juste déposé dans le dossier `ios/` (sinon absent du bundle, crash uniquement en build device)
+- iOS : `use_frameworks! :linkage => :dynamic` dans le `Podfile`, à la place du bloc `USE_FRAMEWORKS` du template. Le SDK Firebase iOS (13+) n'est plus distribué qu'en Swift Package ; en linkage statique, chaque pod react-native-firebase en embarque sa propre copie et le link casse en symboles dupliqués — `pod install` refuse d'ailleurs de continuer sans. La variable d'environnement `USE_FRAMEWORKS=dynamic` marche aussi mais doit être posée à chaque `pod install`, CI comprise : la ligne du `Podfile` est le fix durable
 - Un projet Firebase par environnement : ces fichiers se rangent par flavor et s'injectent en CI (cf. [`environment.md`](./environment.md#firebase--fichiers-de-config-par-environnement))
 
 ### `jest.setup.js`

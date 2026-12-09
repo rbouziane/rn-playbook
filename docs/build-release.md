@@ -7,7 +7,7 @@ Config babel, minification Android, installation de paquets natifs, QA release.
 - `console.*` strippés en release par babel — ne jamais retirer le plugin ni son `exclude: ['error', 'warn']`
 - React Compiler = **premier plugin** de `babel.config.js`, ne jamais le déplacer
 - R8/ProGuard actif en release Android — crash `ClassNotFoundException` → règle `-keep`, jamais désactiver R8
-- Paquet natif ajouté → `pod install` + rebuild + QA sur build **release**
+- Paquet natif ajouté → `bundle exec pod install` + rebuild + QA sur build **release**
 - Après modification de `babel.config.js` → relancer Metro avec `--reset-cache`
 
 ---
@@ -73,7 +73,7 @@ npx babel <fichier> --plugins babel-plugin-react-compiler
 
 1. Vérifier la **compatibilité** : support de la New Architecture, version RN minimale, maintenance active du paquet
 2. `yarn add <pkg>` (jamais npm, cf. [`best-practices.md`](./best-practices.md))
-3. iOS : `cd ios && pod install`
+3. iOS : `cd ios && bundle exec pod install` (pas `yarn ios --force-pods`, cf. [`new-project.md`](./new-project.md#4-installer-le-socle))
 4. **Rebuild natif complet** (`yarn ios` / `yarn android`) — un reload Metro ne suffit pas
 5. Si le paquet a une étape de config native (Info.plist, AndroidManifest, gradle), la documenter dans le commit
 6. QA sur build **release** avant de merger (cf. R8 ci-dessus)

@@ -15,7 +15,7 @@ Tout ce qui touche à l'OS : zones sûres, barres système, différences iOS/And
 
 ## Edge-to-edge & safe areas
 
-L'app est edge-to-edge (`react-native-edge-to-edge`) : le contenu dessine sous la status bar et la navigation bar, et c'est aux écrans de ménager le clearance avec les insets.
+L'app est edge-to-edge (Android : `edgeToEdgeEnabled=true` dans `android/gradle.properties`, actif par défaut dans le template RN — le paquet `react-native-edge-to-edge` est déprécié et ne s'installe plus) : le contenu dessine sous la status bar et la navigation bar, et c'est aux écrans de ménager le clearance avec les insets.
 
 ```tsx
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
