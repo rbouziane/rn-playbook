@@ -123,10 +123,12 @@ Symptôme typique : un champ reste **désactivé** ou une section n'apparaît pa
 Un composant qu'on croit réactif mais qui ne l'est pas : vérifier s'il est réellement compilé, et si un ancêtre l'est.
 
 ```bash
-# Sort le code transformé : un composant compilé contient `useMemoCache`
-npx babel <fichier> --plugins babel-plugin-react-compiler
+# Sort le code transformé avec le babel.config.js du projet
+node -e "process.stdout.write(require('@babel/core').transformFileSync(process.argv[1]).code)" <fichier>
 ```
 
-Le plugin n'annonce pas ses bail out — il sort du code. Un composant compilé ouvre sur `const $ = _c(n)` (`useMemoCache`) ; un composant qui a bail out ressort **identique à la source**. Pour transformer le silence en erreur de build, passer `panicThreshold: 'all_errors'` dans les options du plugin, le temps du diagnostic.
+Pas de `npx babel` : `@babel/cli` n'est pas installé par l'init, et `npx` télécharge alors le paquet `babel` obsolète, qui plante (`The "path" argument must be of type string`). Préfixer la commande de `NODE_ENV=production` pour voir la sortie d'un build release, `console.log` retiré compris.
+
+Le plugin n'annonce pas ses bail out — il sort du code. Un composant compilé ouvre sur un cache `var $ = (0, _compilerRuntime.c)(n)` (`useMemoCache`) ; un composant qui a bail out n'en a pas, son corps n'est que transpilé. Pour transformer le silence en erreur de build, passer `panicThreshold: 'all_errors'` dans les options du plugin, le temps du diagnostic.
 
 En cas de doute sur la chaîne de re-render, un test `@testing-library/react-native` (cf. [`testing.md`](./testing.md)) qui `setValue()` puis relit l'état de l'enfant tranche en quelques minutes — le compilateur tourne aussi sous Jest, donc le test reproduit fidèlement le comportement de prod.
