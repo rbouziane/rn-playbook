@@ -141,11 +141,17 @@ L'environnement est ainsi porté par la configuration : un build lancé depuis X
 Un script par environnement et par plateforme. Le `.env` n'a pas à y figurer : il est déjà porté par le flavor (Android) et par la configuration (iOS).
 
 ```json
-"android:preprod": "react-native run-android --mode=preprodDebug",
+"android:dev": "react-native run-android --mode=devDebug --appIdSuffix=dev",
+"android:preprod": "react-native run-android --mode=preprodDebug --appIdSuffix=preprod",
+"android:prod": "react-native run-android --mode=prodDebug",
 "ios:preprod": "react-native run-ios --scheme MonProjetPreprod --mode Debug-preprod"
 ```
 
+Côté Android, `--appIdSuffix` sur chaque flavor qui porte un `applicationIdSuffix` : le CLI lit l'`applicationId` du `defaultConfig` sans le suffixe du flavor. Sans le flag, il installe le bon APK mais lance l'application de prod (ou échoue si elle n'est pas installée).
+
 Côté iOS, `--scheme` **et** `--mode` : le scheme seul laisse le CLI sur sa configuration par défaut, qui n'existe plus une fois `Debug`/`Release` remplacées par les configurations d'environnement.
+
+Supprimer les scripts `android` et `ios` du template : sans `--mode`, ils visent `debug` / `Debug`, qui n'existent plus.
 
 ## Accès dans le code
 
