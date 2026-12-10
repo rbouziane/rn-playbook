@@ -173,3 +173,29 @@ export const colors = {
 ```
 
 Si plusieurs nuances d'une même couleur sont nécessaires, suffixer numériquement (`gray100`, `gray200`, `gray500`).
+
+---
+
+## Ombres
+
+Les ombres vivent dans `shared/theme/style.ts` (presets `glass`, `card`…) et s'écrivent avec **`boxShadow`**, jamais `elevation` ni `shadowColor`/`shadowOffset`/`shadowOpacity`/`shadowRadius` :
+
+- `elevation` dessine l'ombre **sous** la vue : sur un fond semi-transparent (verre, `rgba`), elle transparaît à travers et forme un anneau gris polygonal sur Android
+- `boxShadow` (New Architecture, iOS et Android) ne dessine une ombre externe qu'**à l'extérieur** de la boîte, accepte plusieurs couches et l'`inset` : une ombre CSS de maquette se reprend telle quelle
+
+```ts
+// shared/theme/style.ts
+// boxShadow draws outset shadows outside the border box only: elevation would show through translucent fills on Android.
+glass: {
+  backgroundColor: colors.glass,
+  borderWidth: size.hairline,
+  borderColor: colors.glassBorder,
+  boxShadow: [
+    { offsetX: 0, offsetY: 1, color: colors.glassBorder, inset: true },
+    { offsetX: 0, offsetY: 2, blurRadius: 10, color: colors.glassShadow },
+    { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: colors.glassOutline },
+  ],
+},
+```
+
+Couleurs des couches = tokens de `colors.ts`, comme toute couleur.

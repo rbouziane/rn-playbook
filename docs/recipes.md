@@ -97,7 +97,7 @@ Bootstrap d'un projet neuf (init CLI, socle, configs) → [`new-project.md`](./n
 **Lire d'abord :** [`assets.md`](./assets.md#fonts)
 
 1. Un fichier **par graisse** dans `shared/assets/fonts/`, nommé comme son nom PostScript (`Inter-SemiBold.ttf`) — seulement les graisses que `theme.typography` consomme
-2. `npx react-native-asset`, puis **rebuild natif** : un reload Metro ne suffit pas
+2. `npx react-native-asset`, puis nettoyer le `project.pbxproj` et l'`Info.plist` qu'il abîme (cf. [`assets.md`](./assets.md#après-npx-react-native-asset--nettoyer-derrière-lui)), puis **rebuild natif** : un reload Metro ne suffit pas
 3. Déclarer les familles dans `shared/theme/fonts.ts`, les câbler dans `theme.typography`
 4. Purger tout `fontWeight` de l'app : la graisse vient de la famille, sinon Android retombe en silence sur la police système
 

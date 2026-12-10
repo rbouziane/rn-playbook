@@ -118,6 +118,23 @@ fonts: {
 /* eslint-enable no-restricted-syntax */
 ```
 
+### Après `npx react-native-asset` : nettoyer derrière lui
+
+L'outil lie les fichiers côté iOS (projet Xcode + `UIAppFonts`) et Android (`android/app/src/main/assets/fonts/`), mais abîme deux fichiers iOS. Relire son diff avant de commiter :
+
+- **`project.pbxproj`** : chaque police y entre avec la chaîne JavaScript `undefined` en valeur (`fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0;`). `plutil -lint` passe, mais Xcode n'arrive plus à initialiser le build (`invalid reuse after initialization failure`). Remplacer par ce qu'Xcode écrit lui-même :
+
+  ```sh
+  sed -i '' 's/ fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };/ lastKnownFileType = file; };/' ios/<App>.xcodeproj/project.pbxproj
+  grep -c undefined ios/<App>.xcodeproj/project.pbxproj   # → 0
+  ```
+
+  Le groupe `Resources` qu'il crée porte aussi un `path = "";` inutile, à supprimer.
+
+- **`Info.plist`** : réécrit en entier — le commentaire du template sur `NSAllowsArbitraryLoads` disparaît et `<string></string>` devient `<string/>`. Seul l'ajout de `UIAppFonts` doit rester dans le diff : remettre le reste à l'identique.
+
+Après ce nettoyage : quitter Xcode (⌘Q) et vider `~/Library/Developer/Xcode/DerivedData/<App>-*` si Xcode avait le projet ouvert pendant la modification.
+
 ## Sons
 
 - Fichiers dans `shared/assets/sounds/` (ou `features/X/assets/` si propres à une feature)

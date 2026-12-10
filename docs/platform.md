@@ -7,6 +7,7 @@ Tout ce qui touche à l'OS : zones sûres, barres système, différences iOS/And
 - App **edge-to-edge** : le contenu passe sous les barres système, les insets gèrent le clearance
 - Insets via `useSafeAreaInsets()` appliqués en **padding ciblé** — pas de `SafeAreaView` englobant par défaut
 - Style des barres système centralisé (un seul endroit décide light/dark) — jamais de `StatusBar` posé au cas par cas dans les écrans
+- Android : pas de voile système derrière les 3 boutons (`enforceNavigationBarContrast=false`) — la barre d'onglets passe dessous, les autres écrans posent un voile maison de la couleur exacte du voile natif
 - Différences de plateforme : `Platform.select({ ios, android })` inline pour une valeur, fichier `.ios.tsx`/`.android.tsx` pour un comportement
 - Toute demande de permission passe par un hook dédié qui gère les 3 états : non demandée / accordée / refusée (avec chemin vers les réglages)
 - Tout élément interactif : `accessibilityLabel` traduit + zone de touche ≥ 44pt
@@ -43,6 +44,72 @@ Règles :
 
 - Le style (icônes claires/sombres) suit le **theme**, décidé à un seul endroit (composant racine / layout d'écran standard), jamais écran par écran
 - Changement ponctuel justifié (ex : écran photo plein écran) : le composant qui l'impose le **restaure** au démontage
+
+### Barre de navigation Android (3 boutons)
+
+En edge-to-edge, React Native lit l'attribut de thème `android:enforceNavigationBarContrast` (vrai par défaut) : Android pose alors **son** voile blanc translucide derrière les 3 boutons, qui tranche avec la barre d'onglets ou le fond de l'app — une démarcation visible. Le désactiver, et poser un voile maison seulement là où il faut :
+
+```xml
+<!-- android/app/src/main/res/values/styles.xml, dans AppTheme -->
+<!-- No system scrim behind the navigation buttons: the tab bar background runs under them, and screens without it lay their own (NavigationBarScrim). -->
+<item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
+<!-- Without the system scrim, React Native no longer sets the button colour: dark buttons on the light theme. -->
+<item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+```
+
+(`xmlns:tools="http://schemas.android.com/tools"` sur `<resources>`.) Le second attribut est indispensable : sans voile système, RN ne règle plus la couleur des boutons, qui restent blancs sur fond clair. Une app avec mode sombre le pilote depuis le code (`WindowInsetsControllerCompat.isAppearanceLightNavigationBars`) selon le thème.
+
+- **Écran avec barre d'onglets native** : la barre (`BottomNavigationView` de react-native-screens) reçoit les insets et s'étend sous les boutons — son fond continue jusqu'en bas, sans démarcation
+- **Écran sans barre d'onglets** : le contenu défile sous les boutons, et le layout d'écran pose un `NavigationBarScrim` de la **couleur exacte du voile natif** — l'utilisateur ne doit pas voir que c'est du custom. Absent en navigation par gestes (la poignée reste dégagée, comme le fait Android)
+
+```ts
+// shared/theme/colors.ts
+// Android's own light scrim behind the navigation buttons (DecorView), so the custom one cannot be told apart.
+navigationBarScrim: '#FFFFFFE6',
+// Palette sombre : '#1B1B1B80' (system_bar_background_semi_transparent)
+```
+
+```tsx
+// shared/layout/components/NavigationBarScrim.tsx
+import { memo } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { theme } from '~shared/theme';
+
+// Below this height the bar is the gesture handle, which Android leaves clear; the three buttons take 48 dp.
+const BUTTONS_BAR_MIN_HEIGHT = 40;
+
+// Android only: the system scrim is off (enforceNavigationBarContrast), so a screen whose content scrolls
+// under the navigation buttons lays a band of its background behind them. iOS has only the home indicator.
+const NavigationBarScrim = memo(() => {
+  const insets = useSafeAreaInsets();
+
+  if (Platform.OS !== 'android' || insets.bottom < BUTTONS_BAR_MIN_HEIGHT) {
+    return null;
+  }
+
+  return (
+    <View
+      pointerEvents="none"
+      style={[styles.container, { height: insets.bottom }]}
+    />
+  );
+});
+
+const styles = StyleSheet.create({
+  container: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: theme.colors.navigationBarScrim,
+  },
+});
+
+export default NavigationBarScrim;
+```
+
+Le layout d'écran standard le rend par défaut et l'écarte sur les écrans d'onglet (prop du type `isTabScreen`), qui ajoutent aussi `insets.bottom` en fin de scroll sur Android quand il n'y a pas de barre d'onglets.
 
 ## Différences iOS / Android
 

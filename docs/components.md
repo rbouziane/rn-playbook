@@ -308,9 +308,279 @@ Règles :
 - **Pas de style `({ pressed })`** ni de couleur « pressed » : le retour est porté par le composant. Une `opacity` ou un `transform` posés dans `style` sont écrasés sur iOS par l'animation
 - **Pas d'opacité « disabled » maison** : passer `disabled`, le composant atténue
 - `isBorderless` pour une icône sans forme propre (ripple sans bord sur Android)
+- Sur Android, l'encre du ripple est déduite du `backgroundColor` du `style` : sombre sur un fond clair, claire sur un fond foncé. Un pressable **sans fond propre** posé sur une surface foncée (ligne dans une carte sombre) passe `rippleColor={theme.colors.rippleOnDark}`, sinon son ripple sombre est invisible
 - Exception : un fond de modale qui ferme au tap (`backdrop`) et un déclencheur caché gardent le `Pressable` de `react-native` (alias `RNPressable`) — un retour visuel y serait faux (la modale entière rétrécirait)
 
-Le ripple Android est découpé aux coins arrondis par un patch de gesture-handler (`.yarn/patches/react-native-gesture-handler-*.patch`), à reporter à chaque montée de version de la lib.
+Le ripple Android est dessiné au-dessus des enfants (`foreground`) et découpé aux coins arrondis par un patch de gesture-handler : sans lui, le ripple de premier plan devient le `foreground` de la View, qui échappe au clip du `borderRadius` et déborde des coins. Le patch est livré dans [`templates/patches/react-native-gesture-handler-ripple-clip.patch`](../templates/patches/react-native-gesture-handler-ripple-clip.patch) (écrit sur la 3.4, s'applique tel quel sur la 3.5.1). À poser à l'installation et à reporter à chaque montée de version de la lib :
+
+```sh
+yarn patch react-native-gesture-handler          # affiche un dossier de travail
+patch -p1 -d <dossier> < node_modules/rn-playbook/templates/patches/react-native-gesture-handler-ripple-clip.patch
+yarn patch-commit -s <dossier>                   # écrit .yarn/patches/… et la résolution dans package.json
+yarn install
+```
+
+Vérifier que le patch généré ne touche qu'un fichier (`grep -c '^diff --git' .yarn/patches/react-native-gesture-handler-*.patch` → `1`) : un `patch` qui a dû décaler un hunk laisse un `.orig` dans le dossier de travail, et `patch-commit` l'embarque dans le patch. Rebuild Android ensuite : c'est du code natif.
+
+#### Code de référence
+
+Tokens attendus dans `shared/theme/colors.ts` (une valeur par palette si l'app a un mode sombre) :
+
+```ts
+// Ripple inks (Android): dark on light surfaces, light on dark ones.
+ripple: 'rgba(15, 17, 21, 0.1)',
+rippleOnDark: 'rgba(255, 255, 255, 0.12)',
+```
+
+```ts
+// shared/ui/constants/Animation.ts
+import { Easing } from 'react-native-reanimated';
+
+// Quick to acknowledge the touch, slower to settle back at rest.
+export const TIMING_CONFIG = {
+  PRESS_IN: { duration: 90, easing: Easing.out(Easing.quad) },
+  PRESS_OUT: { duration: 220, easing: Easing.out(Easing.quad) },
+};
+
+export const SPRING_CONFIG = {
+  PRESS_RELEASE: { damping: 14, stiffness: 260, mass: 0.6 },
+};
+```
+
+```tsx
+// shared/ui/components/Pressable.tsx
+import { memo, type ReactNode, useCallback, useEffect, useMemo } from 'react';
+import {
+  type AccessibilityRole,
+  type ColorValue,
+  type Insets,
+  type LayoutChangeEvent,
+  Pressable as RNPressable,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { SPRING_CONFIG, TIMING_CONFIG } from '../constants/Animation';
+
+const AnimatedPressable = Animated.createAnimatedComponent(RNPressable);
+
+const PRESSED_SCALE = 0.96;
+
+// Carries the feedback where the scale is invisible, on a small icon.
+const PRESSED_OPACITY = 0.7;
+
+const OPACITY_DISABLED = 0.5;
+
+// Pressable fires onPressIn on touch down but a ScrollView claims the gesture
+// only once the finger moves: without this delay every row flashes on scroll.
+const PRESS_IN_DELAY_MS = 140;
+
+export type PressableProps = {
+  // Required: a button, a link and a switch are not announced the same way.
+  accessibilityRole: AccessibilityRole;
+  accessibilityLabel?: string;
+  isChecked?: boolean;
+  isSelected?: boolean;
+  disabled?: boolean;
+  isLoading?: boolean;
+  hitSlop?: number | Insets;
+  // Android only. Derived from the background by default.
+  rippleColor?: ColorValue;
+  // Android only. For an icon without a shape of its own.
+  isBorderless?: boolean;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+  children: ReactNode;
+  onPressIn?: () => void;
+  onPressOut?: () => void;
+  // No event: Android's native button reports none of React Native's.
+  onPress?: () => void;
+  onLongPress?: () => void;
+  onLayout?: (event: LayoutChangeEvent) => void;
+};
+
+// iOS answers a press with a scale and a fade. Android uses the platform's
+// own ripple (Pressable.android.tsx).
+const Pressable = memo((props: PressableProps) => {
+  const scale = useSharedValue(1);
+  const opacity = useSharedValue(1);
+  const isDisabled = useSharedValue(props.disabled === true ? 1 : 0);
+
+  useEffect(() => {
+    isDisabled.set(props.disabled === true ? 1 : 0);
+
+    if (props.disabled === true) {
+      scale.set(withTiming(1, TIMING_CONFIG.PRESS_OUT));
+      opacity.set(withTiming(1, TIMING_CONFIG.PRESS_OUT));
+    }
+  }, [props.disabled, isDisabled, scale, opacity]);
+
+  const animatedStyle = useAnimatedStyle(() => {
+    if (isDisabled.get() === 1) {
+      return { opacity: OPACITY_DISABLED, transform: [{ scale: 1 }] };
+    }
+
+    return { transform: [{ scale: scale.get() }], opacity: opacity.get() };
+  });
+
+  const accessibilityState = useMemo(
+    () => ({
+      disabled: props.disabled === true || props.isLoading === true,
+      busy: props.isLoading,
+      checked: props.isChecked,
+      selected: props.isSelected,
+    }),
+    [props.disabled, props.isLoading, props.isChecked, props.isSelected],
+  );
+
+  // Calling props.onX() inside a callback makes the compiler depend on the
+  // whole props object; a local binding keeps the memoization precise.
+  const onPressIn = props.onPressIn;
+  const onPressOut = props.onPressOut;
+
+  const handlePressIn = useCallback(() => {
+    scale.set(withTiming(PRESSED_SCALE, TIMING_CONFIG.PRESS_IN));
+    opacity.set(withTiming(PRESSED_OPACITY, TIMING_CONFIG.PRESS_IN));
+    onPressIn?.();
+  }, [onPressIn, scale, opacity]);
+
+  const handlePressOut = useCallback(() => {
+    scale.set(withSpring(1, SPRING_CONFIG.PRESS_RELEASE));
+    opacity.set(withTiming(1, TIMING_CONFIG.PRESS_OUT));
+    onPressOut?.();
+  }, [onPressOut, scale, opacity]);
+
+  return (
+    <AnimatedPressable
+      accessibilityRole={props.accessibilityRole}
+      accessibilityLabel={props.accessibilityLabel}
+      accessibilityState={accessibilityState}
+      testID={props.testID}
+      disabled={props.disabled === true || props.isLoading === true}
+      hitSlop={props.hitSlop}
+      unstable_pressDelay={PRESS_IN_DELAY_MS}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      onPress={props.onPress}
+      onLongPress={props.onLongPress}
+      onLayout={props.onLayout}
+      style={[props.style, animatedStyle]}
+    >
+      {props.children}
+    </AnimatedPressable>
+  );
+});
+
+export default Pressable;
+```
+
+Avec un `ThemeContext` (mode sombre), `inkFor` prend les deux encres dans les palettes claire et sombre au lieu de `theme.colors`.
+
+```tsx
+// shared/ui/components/Pressable.android.tsx
+import { memo, useMemo } from 'react';
+import { type ColorValue, processColor, StyleSheet } from 'react-native';
+import { Touchable } from 'react-native-gesture-handler';
+import { theme } from '~shared/theme';
+// Resolves to Pressable.tsx, for the types only.
+import type { PressableProps } from './Pressable';
+
+const OPACITY_DISABLED = 0.5;
+
+// React Native Pressable's default, which iOS keeps.
+const LONG_PRESS_DELAY_MS = 500;
+
+// Perceived brightness, out of 255, above which a colour reads as light.
+const LIGHT_LUMA = 150;
+
+// An opaque background takes the ink that contrasts with it; a translucent one
+// already shows the surface beneath, so it takes that surface's ink.
+/* eslint-disable no-bitwise -- reads the ARGB channels of processColor's int */
+const inkFor = (backgroundColor: ColorValue): string => {
+  const color = processColor(backgroundColor);
+
+  if (typeof color !== 'number') {
+    return theme.colors.ripple;
+  }
+
+  const argb = color >>> 0;
+  const luma =
+    0.299 * ((argb >>> 16) & 255) +
+    0.587 * ((argb >>> 8) & 255) +
+    0.114 * (argb & 255);
+  const isLight = luma > LIGHT_LUMA;
+  const isTranslucent = argb >>> 24 < 128;
+
+  return isLight !== isTranslucent
+    ? theme.colors.ripple
+    : theme.colors.rippleOnDark;
+};
+/* eslint-enable no-bitwise */
+
+// Gesture-handler's button hands the touch to Android's View.onTouchEvent: the
+// press is the platform's own (no delay outside a scroll, ripple under the
+// finger). Drawn over the children and cut to the rounded corners by the patch
+// in .yarn/patches.
+const Pressable = memo((props: PressableProps) => {
+  const androidRipple = useMemo(() => {
+    const backgroundColor = StyleSheet.flatten(props.style)?.backgroundColor;
+
+    return {
+      color:
+        props.rippleColor ??
+        (backgroundColor != null
+          ? inkFor(backgroundColor)
+          : theme.colors.ripple),
+      borderless: props.isBorderless,
+      foreground: props.isBorderless !== true,
+    };
+  }, [props.rippleColor, props.isBorderless, props.style]);
+
+  const accessibilityState = useMemo(
+    () => ({
+      disabled: props.disabled === true || props.isLoading === true,
+      busy: props.isLoading,
+      checked: props.isChecked,
+      selected: props.isSelected,
+    }),
+    [props.disabled, props.isLoading, props.isChecked, props.isSelected],
+  );
+
+  return (
+    <Touchable
+      accessibilityRole={props.accessibilityRole}
+      accessibilityLabel={props.accessibilityLabel}
+      accessibilityState={accessibilityState}
+      testID={props.testID}
+      disabled={props.disabled === true || props.isLoading === true}
+      hitSlop={props.hitSlop}
+      androidRipple={androidRipple}
+      delayLongPress={LONG_PRESS_DELAY_MS}
+      onPressIn={props.onPressIn}
+      onPressOut={props.onPressOut}
+      onPress={props.onPress}
+      onLongPress={props.onLongPress}
+      onLayout={props.onLayout}
+      style={[props.style, props.disabled === true && styles.disabled]}
+    >
+      {props.children}
+    </Touchable>
+  );
+});
+
+const styles = StyleSheet.create({
+  disabled: {
+    opacity: OPACITY_DISABLED,
+  },
+});
+
+export default Pressable;
+```
 
 ---
 

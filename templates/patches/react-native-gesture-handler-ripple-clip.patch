@@ -1,0 +1,73 @@
+diff --git a/android/src/main/java/com/swmansion/gesturehandler/react/RNGestureHandlerButtonViewManager.kt b/android/src/main/java/com/swmansion/gesturehandler/react/RNGestureHandlerButtonViewManager.kt
+index a042563fdcae4214807d37d0ec6c552215c4933c..03550cbbd9589faa13d3a639057f195976265786 100644
+--- a/android/src/main/java/com/swmansion/gesturehandler/react/RNGestureHandlerButtonViewManager.kt
++++ b/android/src/main/java/com/swmansion/gesturehandler/react/RNGestureHandlerButtonViewManager.kt
+@@ -1363,21 +1363,18 @@ class RNGestureHandlerButtonViewManager :
+       // Set this view as callback so ObjectAnimator alpha changes trigger redraws.
+       underlay?.callback = this
+ 
+-      if (useDrawableOnForeground && selectable != null) {
+-        // Explicit foreground mode — View natively forwards state/hotspot.
+-        foreground = selectable
+-        selectableDrawable = null
+-      } else {
+-        // Default — draw ripple in dispatchDraw above background, below children.
+-        // State and hotspot are forwarded manually.
+-        selectableDrawable = selectable
+-        selectable?.callback = this
+-      }
++      // Drawn in dispatchDraw in both modes, below the children or above them
++      // in foreground mode. As the View's own foreground it would skip the
++      // border-radius clip and spill past rounded corners.
++      // State and hotspot are forwarded manually.
++      selectableDrawable = selectable
++      selectable?.callback = this
+ 
+       applyStartAnimationState()
+     }
+ 
+-    // Draw the underlay and ripple between background and children.
++    // Draw the underlay between background and children, and the ripple
++    // there too, or over the children in foreground mode.
+     // Clip to BackgroundStyleApplicator's padding box so the overlay
+     // never extends beyond the view's resolved border-radius shape.
+     // Borderless ripples are intentionally not clipped so they can
+@@ -1390,6 +1387,23 @@ class RNGestureHandlerButtonViewManager :
+         it.draw(canvas)
+         canvas.restore()
+       }
++      if (!useDrawableOnForeground) {
++        drawSelectable(canvas)
++      }
++      if (clipChildrenToShape) {
++        canvas.save()
++        BackgroundStyleApplicator.clipToPaddingBox(this, canvas)
++        super.dispatchDraw(canvas)
++        canvas.restore()
++      } else {
++        super.dispatchDraw(canvas)
++      }
++      if (useDrawableOnForeground) {
++        drawSelectable(canvas)
++      }
++    }
++
++    private fun drawSelectable(canvas: Canvas) {
+       selectableDrawable?.let {
+         if (!useBorderlessDrawable) {
+           canvas.save()
+@@ -1401,14 +1415,6 @@ class RNGestureHandlerButtonViewManager :
+           canvas.restore()
+         }
+       }
+-      if (clipChildrenToShape) {
+-        canvas.save()
+-        BackgroundStyleApplicator.clipToPaddingBox(this, canvas)
+-        super.dispatchDraw(canvas)
+-        canvas.restore()
+-      } else {
+-        super.dispatchDraw(canvas)
+-      }
+     }
+ 
+     override fun verifyDrawable(who: Drawable): Boolean =

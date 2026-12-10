@@ -94,4 +94,5 @@ Règle d'or : toute nouvelle convention récurrente s'encode en règle ESLint qu
 | `templates/agents/` | Agent `rn-reviewer`, installé dans `.claude/agents/` par `rn-playbook init` |
 | `templates/commands/` | Commande `/review`, installée dans `.claude/commands/` par `rn-playbook init` |
 | `templates/settings.local.json` | Permissions Claude installées (fusionnées) dans `.claude/settings.local.json` par `rn-playbook init` |
+| `templates/patches/` | Patch gesture-handler du ripple Android (coins arrondis), à poser avec `yarn patch` — cf. `docs/components.md#pressable-partagé` |
 | `bin/rn-playbook.js` | CLI `npx rn-playbook init` — installe/rafraîchit les assets + branche eslint & scripts |
