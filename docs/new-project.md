@@ -252,6 +252,19 @@ jest.mock('@react-native-firebase/crashlytics', () => {
   };
 });
 
+jest.mock('@react-native-firebase/remote-config', () => {
+  // Setter mocks: the service assigns these properties, as on the real instance.
+  const remoteConfig = {};
+  Object.defineProperty(remoteConfig, 'settings', { set: jest.fn() });
+  Object.defineProperty(remoteConfig, 'defaultConfig', { set: jest.fn() });
+
+  return {
+    getRemoteConfig: jest.fn(() => remoteConfig),
+    fetchAndActivate: jest.fn(() => Promise.resolve(true)),
+    getBoolean: jest.fn(() => false),
+  };
+});
+
 // Les valeurs d'env sont compilées dans le binaire : les tests reçoivent une config dev fixe.
 jest.mock('react-native-config', () => {
   const config = { ENV_NAME: 'dev', API_URL: 'https://api.test' };
@@ -262,6 +275,7 @@ jest.mock('react-native-config', () => {
 
 - **MMKV** (≥ 4) n'a pas besoin de mock : il détecte Jest et sert une instance en mémoire. Mais `react-native-nitro-modules` appelle `TurboModuleRegistry.getEnforcing('NitroModules')` dès l'import, d'où le stub
 - **`react-native-config`** est mocké pour que `~shared/constants/Env` (qui `throw` sur une clé manquante) reste importable dans les tests. Garder les clés du mock alignées sur `.env.example`
+- **Remote Config** : `settings` et `defaultConfig` sont des setters espionnés, pour vérifier ce que le service assigne et dans quel ordre ; compléter avec les `getXxx` utilisés (cf. [`environment.md`](./environment.md#remote-config))
 - **Keychain** et **Crashlytics** n'ont pas de mock officiel : compléter les mocks avec les fonctions effectivement utilisées par l'app
 
 ### Android release

@@ -274,10 +274,23 @@ cd ios && bundle exec pod install
 
 Paquet natif : rebuild complet. Le SDK iOS passe par Swift Package comme le reste de Firebase (linkage dynamique déjà requis, cf. [`new-project.md`](./new-project.md#firebase)).
 
-Même principe que `~shared/constants/Env` : **une seule porte typée**, jamais `getValue(remoteConfig, 'xxx')` dispersé dans les composants.
+### Règles
+
+- **Une seule porte typée** (`REMOTE_CONFIG`), comme `~shared/constants/Env` : jamais `getValue(remoteConfig, 'xxx')` dispersé dans les composants
+- **Module `shared/remoteConfig/`** (cf. [`architecture.md`](./architecture.md#module-transverse-dans-shared)) : `services/remoteConfig.ts`, `hooks/useRemoteConfigRefresh.ts`, `hooks/useRemoteConfigValue.ts`
+- **Valeur par défaut dans le code** pour chaque clé (`DEFAULTS`) : premier lancement, hors-ligne et fetch en échec retombent dessus. Une clé sans défaut renvoie `false` / `0` / `''` sans erreur
+- **Fetch lancé dans `index.js`, avant `AppRegistry`, sans `await`** : le rendu ne dépend jamais du réseau. `initRemoteConfig()` est idempotente et ne rejette jamais : un écran qui doit voir la valeur de la console (splash qui gate une mise à jour forcée) **attend la même promesse**, sans second fetch. Le splash est le seul écran autorisé à l'attendre ; le timeout de 10 s borne cette attente
+- **Délai minimal levé au lancement, rétabli ensuite** : il court depuis le dernier fetch réussi, lancements précédents compris — sans ça, deux démarrages rapprochés relisent le cache et ne voient jamais la console. 2 h en prod pour le reste de la session (Firebase refuse les fetchs trop fréquents), `0` hors prod
+- **Re-fetch au retour au premier plan** (`useRemoteConfigRefresh`, appelé une fois dans `App`) : une session jamais fermée garderait sinon ses valeurs de lancement des jours. Le délai rétabli le limite à un vrai appel réseau par intervalle
+- **Un composant qui suit une valeur pendant la session** la lit via `useRemoteConfigValue(REMOTE_CONFIG.xxx)` : il rend avec le défaut, puis à nouveau quand un fetch active la valeur de la console. Une lecture ponctuelle (dans un handler) appelle le getter directement
+- **Un fetch refusé pour throttling n'est pas une erreur** : pas de `recordError`, les valeurs déjà activées restent servies. Toute autre erreur se logue (`console.error` + Crashlytics) et ne casse rien
+- Clés en `snake_case`, identiques dans `DEFAULTS` et dans la console ; ajout d'une clé = défaut + accesseur typé + paramètre console, dans le même commit
+- **Une valeur par environnement = une condition sur l'app** dans la console, jamais une seconde clé : les paramètres vivent au niveau du projet Firebase, partagé par les apps (cf. [Firebase](#firebase--fichiers-de-config-par-environnement))
+
+### Service
 
 ```ts
-// app/shared/services/remoteConfig.ts
+// app/shared/remoteConfig/services/remoteConfig.ts
 import {
   getCrashlytics,
   recordError,
@@ -294,20 +307,81 @@ const DEFAULTS = {
   force_update: false,
 };
 
+const MINIMUM_FETCH_INTERVAL_MS = ENV.isProd ? 2 * 60 * 60 * 1000 : 0;
+const FETCH_TIMEOUT_MS = 10 * 1000;
+
 const remoteConfig = getRemoteConfig();
 
-export const initRemoteConfig = async (): Promise<void> => {
-  remoteConfig.defaultConfig = DEFAULTS;
+const setMinimumFetchInterval = (millis: number) => {
   remoteConfig.settings = {
-    minimumFetchIntervalMillis: ENV.isProd ? 60 * 60 * 1000 : 0,
-    fetchTimeoutMillis: 10 * 1000,
+    minimumFetchIntervalMillis: millis,
+    fetchTimeoutMillis: FETCH_TIMEOUT_MS,
   };
+};
 
+const isThrottled = (error: unknown): boolean => {
+  const { code, message } = (error ?? {}) as { code?: string; message?: string };
+
+  return `${code} ${message}`.toLowerCase().includes('throttl');
+};
+
+const reportError = (error: unknown, name: string) => {
+  if (isThrottled(error)) {
+    return;
+  }
+
+  console.error(`[Error] ${name}: ${(error as Error)?.message}`);
+  recordError(getCrashlytics(), error as Error, `[Error] ${name}`);
+};
+
+type Listener = () => void;
+
+const listeners = new Set<Listener>();
+
+export const subscribeToRemoteConfig = (listener: Listener): (() => void) => {
+  listeners.add(listener);
+
+  return () => {
+    listeners.delete(listener);
+  };
+};
+
+const fetchAndNotify = async () => {
+  if (await fetchAndActivate(remoteConfig)) {
+    listeners.forEach(listener => listener());
+  }
+};
+
+const fetchAtLaunch = async (): Promise<void> => {
   try {
-    await fetchAndActivate(remoteConfig);
-  } catch (error: any) {
-    console.error(`[Error] remoteConfig: ${error.message}`);
-    recordError(getCrashlytics(), error, '[Error] remoteConfig');
+    remoteConfig.defaultConfig = DEFAULTS;
+    // The throttle spans app launches: without lifting it, a cold start soon
+    // after the previous one would never reach the console.
+    setMinimumFetchInterval(0);
+
+    try {
+      await fetchAndNotify();
+    } finally {
+      setMinimumFetchInterval(MINIMUM_FETCH_INTERVAL_MS);
+    }
+  } catch (error) {
+    reportError(error, 'initRemoteConfig');
+  }
+};
+
+let launchFetch: Promise<void> | undefined;
+
+export const initRemoteConfig = (): Promise<void> => {
+  launchFetch ??= fetchAtLaunch();
+
+  return launchFetch;
+};
+
+export const refreshRemoteConfig = async (): Promise<void> => {
+  try {
+    await fetchAndNotify();
+  } catch (error) {
+    reportError(error, 'refreshRemoteConfig');
   }
 };
 
@@ -316,13 +390,50 @@ export const REMOTE_CONFIG = {
 };
 ```
 
-Règles :
+`defaultConfig` et `settings` s'**assignent** (API modulaire alignée sur le SDK web) : le setter met l'appel natif en file, et tout fetch attend cette file — pas besoin d'`await`.
 
-- **Valeurs par défaut dans le code** (`DEFAULTS`), pour chaque clé : premier lancement, hors-ligne et fetch en échec retombent dessus. Une clé sans défaut renvoie `false` / `0` / `''` sans erreur
-- `initRemoteConfig()` une fois au boot, **sans bloquer le rendu** sur le réseau ; un échec de fetch se logue mais ne casse rien (les défauts restent actifs)
-- `minimumFetchIntervalMillis` à `0` hors prod pour voir un changement de la console immédiatement ; en prod, une valeur courte fait refuser les fetchs par Firebase (*throttling*)
-- Clés en `snake_case`, identiques dans `DEFAULTS` et dans la console Firebase ; ajout d'une clé = défaut + accesseur typé + paramètre console, dans le même commit
-- Tests : mocker `@react-native-firebase/remote-config` dans `jest.setup.js` (`getRemoteConfig`, `fetchAndActivate`, les `getXxx` utilisés)
+### Branchement
+
+```js
+// index.js
+import { initRemoteConfig } from './app/shared/remoteConfig/services/remoteConfig';
+
+initRemoteConfig();
+```
+
+```ts
+// app/shared/remoteConfig/hooks/useRemoteConfigRefresh.ts — appelé une fois dans App
+export const useRemoteConfigRefresh = (): void => {
+  const appStateRef = useRef(AppState.currentState);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', status => {
+      const wasActive = appStateRef.current === 'active';
+
+      appStateRef.current = status;
+
+      // 'change' also fires on the brief 'inactive' of a call or the app switcher.
+      if (!wasActive && status === 'active') {
+        refreshRemoteConfig();
+      }
+    });
+
+    return () => subscription.remove();
+  }, []);
+};
+```
+
+```ts
+// app/shared/remoteConfig/hooks/useRemoteConfigValue.ts
+// `read` must return a primitive (a REMOTE_CONFIG getter): useSyncExternalStore
+// needs a stable snapshot.
+export const useRemoteConfigValue = <T>(read: () => T): T =>
+  useSyncExternalStore(subscribeToRemoteConfig, read);
+```
+
+### Tests
+
+Mock dans `jest.setup.js` (cf. [`new-project.md`](./new-project.md#jestsetupjs)). Le service garde sa promesse de lancement et ses listeners au niveau du module : chaque test le recharge (`jest.resetModules()` puis `require`), avec `jest.doMock('react-native-config', …)` pour tester le délai de prod. À couvrir : init idempotente, délai levé puis rétabli, notification seulement si des valeurs sont activées, throttling non reporté, init qui résout malgré un fetch en échec.
 
 ## CI
 
