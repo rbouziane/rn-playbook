@@ -40,6 +40,7 @@ Ce fichier est l'**index unique** de la doc. Lire le sous-fichier correspondant 
 | Tests | [`testing.md`](./testing.md) | Écriture de tests, mocks, fixtures |
 | Environnements & config | [`environment.md`](./environment.md) | Ajout d'une clé de config, `.env`, flavor/scheme, secrets, Firebase par environnement, Remote Config |
 | Build & release | [`build-release.md`](./build-release.md) | `babel.config.js`, gradle/ProGuard, paquet natif, QA release |
+| Release & distribution | [`release.md`](./release.md) | Fastlane, signature iOS/Android, Firebase App Distribution, TestFlight, Play Store, bump de version |
 | Conventions de nommage | [`naming.md`](./naming.md) | Tableau de référence à consulter au moindre doute |
 | Outillage & hygiène | [`best-practices.md`](./best-practices.md) | yarn, lint, typecheck, dépendances |
 | Git & livraison | [`git-workflow.md`](./git-workflow.md) | Commit, découpage, branches, finir une release ou un hotfix |

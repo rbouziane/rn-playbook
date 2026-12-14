@@ -1,6 +1,6 @@
 # Build & release
 
-Config babel, minification Android, installation de paquets natifs, QA release.
+Config babel, minification Android, installation de paquets natifs, QA release. Signature et envoi aux testeurs et aux stores → [`release.md`](./release.md).
 
 ## Règles en bref
 

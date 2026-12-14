@@ -1,0 +1,299 @@
+# rn-playbook template (docs/release.md): replace MonProjet / com.monprojet / monprojet,
+# and drop the environments the project does not have.
+require 'open3'
+
+default_platform(:android)
+
+ENVIRONMENTS = {
+  'dev' => { app_identifier: 'com.monprojet.dev', ios_scheme: 'MonProjetDev' },
+  'preprod' => { app_identifier: 'com.monprojet.preprod', ios_scheme: 'MonProjetPreprod' },
+  'prod' => { app_identifier: 'com.monprojet', ios_scheme: 'MonProjetProd' }
+}.freeze
+STORE_APP_IDENTIFIER = ENVIRONMENTS['prod'][:app_identifier]
+
+FIREBASE_TESTERS_GROUP = 'testeurs'.freeze
+UPLOAD_KEY_ALIAS = 'monprojet'.freeze
+DEFAULT_UPLOAD_KEYSTORE = 'android/app/release-monprojet.keystore'.freeze
+
+IOS_WORKSPACE = 'ios/MonProjet.xcworkspace'.freeze
+PBXPROJ = 'ios/MonProjet.xcodeproj/project.pbxproj'.freeze
+BUILD_GRADLE = 'android/app/build.gradle'.freeze
+VERSION_FILES = ['package.json', BUILD_GRADLE, PBXPROJ].freeze
+
+# Automatic signing with the Apple account logged into Xcode, which can create
+# the distribution certificate and profiles; the API key only uploads.
+IOS_SIGNING_XCARGS = '-allowProvisioningUpdates'.freeze
+
+before_all do
+  # Keeps the hand-written README instead of the auto-generated one.
+  skip_docs
+end
+
+# Plain Ruby runs from fastlane/, actions from the project root.
+def project_path(relative)
+  File.expand_path("../#{relative}", __dir__)
+end
+
+def environment!(name)
+  UI.user_error!("Unknown env '#{name}'. Use: #{ENVIRONMENTS.keys.join(', ')}") unless ENVIRONMENTS.key?(name.to_s)
+
+  # react-native-config falls back to .env without a word when the file is missing.
+  env_file = project_path(".env.#{name}")
+  UI.user_error!("Missing #{File.basename(env_file)} at the project root") unless File.exist?(env_file)
+
+  ENVIRONMENTS[name.to_s]
+end
+
+def require_env!(*keys)
+  missing = keys.select { |key| ENV[key].to_s.strip.empty? }
+  UI.user_error!("Missing in fastlane/.env: #{missing.join(', ')}") unless missing.empty?
+end
+
+def android_version
+  build_gradle = File.read(project_path(BUILD_GRADLE))
+  {
+    name: build_gradle.match(/versionName "(.*)"/)[1],
+    code: build_gradle.match(/versionCode (\d+)/)[1]
+  }
+end
+
+def ios_version
+  pbxproj = File.read(project_path(PBXPROJ))
+  {
+    name: pbxproj.match(/MARKETING_VERSION = (.*);/)[1],
+    code: pbxproj.match(/CURRENT_PROJECT_VERSION = (\d+);/)[1]
+  }
+end
+
+def release_notes(version, env)
+  "v#{version[:name]} - build #{version[:code]} (#{env})"
+end
+
+# --- Firebase App Distribution: authenticates with the `npx firebase-tools login` session.
+
+# One google-services.json lists the 3 apps.
+def firebase_android_app_id(package_name)
+  services = JSON.parse(File.read(project_path('android/app/google-services.json')))
+  client = services['client'].find do |c|
+    c.dig('client_info', 'android_client_info', 'package_name') == package_name
+  end
+  UI.user_error!("No Firebase app for #{package_name} in google-services.json") if client.nil?
+
+  client.dig('client_info', 'mobilesdk_app_id')
+end
+
+def firebase_ios_app_id(env)
+  get_info_plist_value(path: "ios/Firebase/#{env}/GoogleService-Info.plist", key: 'GOOGLE_APP_ID')
+end
+
+# Fails on a missing login or app access before the long build instead of at upload time.
+def check_firebase_access!(app_id)
+  firebase_app_distribution_get_latest_release(app: app_id)
+end
+
+# --- Stores: keys and service accounts live outside the repo.
+
+def app_store_connect_key
+  require_env!('APP_STORE_CONNECT_KEY_ID', 'APP_STORE_CONNECT_ISSUER_ID')
+  key_id = ENV['APP_STORE_CONNECT_KEY_ID']
+  path = ENV['APP_STORE_CONNECT_KEY_FILE'].to_s
+  path = File.expand_path("~/.appstoreconnect/private_keys/AuthKey_#{key_id}.p8") if path.empty?
+  UI.user_error!("Missing App Store Connect key: #{path}") unless File.exist?(path)
+
+  app_store_connect_api_key(
+    key_id: key_id,
+    issuer_id: ENV['APP_STORE_CONNECT_ISSUER_ID'],
+    key_filepath: path
+  )
+end
+
+def play_store_service_account!
+  require_env!('PLAY_STORE_SERVICE_ACCOUNT_FILE')
+  path = File.expand_path(ENV['PLAY_STORE_SERVICE_ACCOUNT_FILE'])
+  UI.user_error!("Missing Play Store service account: #{path}") unless File.exist?(path)
+
+  path
+end
+
+# Without it, Gradle signs with the debug keystore; wrong passwords only fail at the final signing step.
+def check_upload_keystore!
+  keystore = File.expand_path(ENV['ANDROID_UPLOAD_STORE_FILE'] || DEFAULT_UPLOAD_KEYSTORE, project_path(''))
+  UI.user_error!("Missing upload keystore: #{keystore}") unless File.exist?(keystore)
+  require_env!('ANDROID_UPLOAD_STORE_PASSWORD', 'ANDROID_UPLOAD_KEY_PASSWORD')
+
+  # A CSR needs the private key, so this checks both passwords and the alias without touching the keystore.
+  _output, status = Open3.capture2e(
+    'keytool', '-certreq', '-keystore', keystore, '-alias', UPLOAD_KEY_ALIAS,
+    '-storepass', ENV['ANDROID_UPLOAD_STORE_PASSWORD'], '-keypass', ENV['ANDROID_UPLOAD_KEY_PASSWORD'], '-file', File::NULL
+  )
+  return if status.success?
+
+  UI.user_error!("Wrong ANDROID_UPLOAD_STORE_PASSWORD / ANDROID_UPLOAD_KEY_PASSWORD, or no '#{UPLOAD_KEY_ALIAS}' alias in the keystore")
+end
+
+desc 'Bump the build number on both platforms (and the version with version:x.y.z), then commit'
+lane :bump_version do |options|
+  # The commit takes whole files: pending edits would ride along.
+  pending = sh('git', 'status', '--porcelain', '--', *VERSION_FILES.map { |file| project_path(file) }, log: false)
+  UI.user_error!("Commit or discard the pending changes first:\n#{pending}") unless pending.strip.empty?
+
+  ios = ios_version
+  name = (options[:version] || ios[:name]).to_s
+  # package.json needs semver, so the store versions follow it too.
+  UI.user_error!("Invalid version '#{name}', pass version:x.y.z") unless name.match?(/\A\d+\.\d+\.\d+\z/)
+  code = [ios[:code].to_i, android_version[:code].to_i].max + 1
+
+  pbxproj = project_path(PBXPROJ)
+  File.write(pbxproj, File.read(pbxproj)
+    .gsub(/MARKETING_VERSION = .*;/, "MARKETING_VERSION = #{name};")
+    .gsub(/CURRENT_PROJECT_VERSION = \d+;/, "CURRENT_PROJECT_VERSION = #{code};"))
+
+  build_gradle = project_path(BUILD_GRADLE)
+  File.write(build_gradle, File.read(build_gradle)
+    .sub(/versionCode \d+/, "versionCode #{code}")
+    .sub(/versionName ".*"/, "versionName \"#{name}\""))
+
+  package_json = project_path('package.json')
+  File.write(package_json, File.read(package_json).sub(/"version": ".*?"/, "\"version\": \"#{name}\""))
+
+  git_commit(path: VERSION_FILES, message: "🚀 Upgrades to v#{name} - build #{code}")
+end
+
+platform :android do
+  desc 'Build a release APK and send it to Firebase App Distribution (env:dev|preprod|prod)'
+  lane :deploy do |options|
+    env = options[:env].to_s
+    config = environment!(env)
+    version = android_version
+    app_id = firebase_android_app_id(config[:app_identifier])
+    check_firebase_access!(app_id)
+
+    gradle(
+      task: 'assemble',
+      flavor: env.capitalize,
+      build_type: 'Release',
+      project_dir: 'android/',
+      flags: '-PreactNativeArchitectures=arm64-v8a --no-daemon'
+    )
+
+    firebase_app_distribution(
+      app: app_id,
+      android_artifact_path: lane_context[SharedValues::GRADLE_APK_OUTPUT_PATH],
+      release_notes: release_notes(version, env),
+      groups: FIREBASE_TESTERS_GROUP
+    )
+  end
+
+  desc 'Build the signed prod AAB without uploading it'
+  lane :build_bundle do
+    environment!('prod')
+    check_upload_keystore!
+
+    gradle(
+      task: 'bundle',
+      flavor: 'Prod',
+      build_type: 'Release',
+      project_dir: 'android/',
+      flags: '--no-daemon'
+    )
+
+    UI.success("AAB: #{lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH]}")
+  end
+
+  desc 'Build the prod AAB and upload it as a draft on the Play Store internal testing track'
+  lane :deploy_play_store do
+    json_key = play_store_service_account!
+    check_upload_keystore!
+    version = android_version
+
+    # Fails before the long build instead of at upload time.
+    latest = %w[internal alpha beta production].flat_map do |track|
+      google_play_track_version_codes(package_name: STORE_APP_IDENTIFIER, json_key: json_key, track: track)
+    end.max.to_i
+    if version[:code].to_i <= latest
+      UI.user_error!("versionCode #{version[:code]} is not above the latest Play Store build (#{latest}): run bump_version")
+    end
+
+    build_bundle
+
+    upload_to_play_store(
+      package_name: STORE_APP_IDENTIFIER,
+      track: 'internal',
+      json_key: json_key,
+      aab: lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH],
+      release_status: 'draft',
+      version_name: version[:name],
+      skip_upload_apk: true,
+      skip_upload_metadata: true,
+      skip_upload_changelogs: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+  end
+end
+
+platform :ios do
+  desc 'Build an ad hoc IPA and send it to Firebase App Distribution (env:dev|preprod|prod)'
+  lane :deploy do |options|
+    env = options[:env].to_s
+    config = environment!(env)
+    version = ios_version
+    app_id = firebase_ios_app_id(env)
+    check_firebase_access!(app_id)
+
+    ipa_path = build_app(
+      workspace: IOS_WORKSPACE,
+      scheme: config[:ios_scheme],
+      configuration: "Release-#{env}",
+      # The ad hoc profile holds every device registered on the team.
+      export_method: 'ad-hoc',
+      xcargs: IOS_SIGNING_XCARGS,
+      output_directory: 'ios/build/ipa',
+      output_name: "MonProjet-#{env}.ipa",
+      clean: true
+    )
+
+    firebase_app_distribution(
+      app: app_id,
+      ipa_path: ipa_path,
+      release_notes: release_notes(version, env),
+      groups: FIREBASE_TESTERS_GROUP
+    )
+  end
+
+  desc 'Build the prod app and upload it to TestFlight'
+  lane :deploy_testflight do
+    environment!('prod')
+    api_key = app_store_connect_key
+    version = ios_version
+
+    # Fails before the long build instead of at upload time.
+    latest = latest_testflight_build_number(
+      api_key: api_key,
+      app_identifier: STORE_APP_IDENTIFIER,
+      version: version[:name],
+      initial_build_number: 0
+    )
+    if version[:code].to_i <= latest
+      UI.user_error!("Build #{version[:code]} is not above the latest TestFlight build (#{latest}): run bump_version")
+    end
+
+    ipa_path = build_app(
+      workspace: IOS_WORKSPACE,
+      scheme: ENVIRONMENTS['prod'][:ios_scheme],
+      configuration: 'Release-prod',
+      export_method: 'app-store',
+      xcargs: IOS_SIGNING_XCARGS,
+      output_directory: 'ios/build/ipa',
+      output_name: 'MonProjet-testflight.ipa',
+      clean: true
+    )
+
+    upload_to_testflight(
+      api_key: api_key,
+      app_identifier: STORE_APP_IDENTIFIER,
+      ipa: ipa_path,
+      skip_waiting_for_build_processing: true
+    )
+  end
+end

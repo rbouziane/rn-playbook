@@ -125,7 +125,7 @@ Le commit qui bump la version (sur `release/*` ou `hotfix/*`) suit ce format exa
 🚀 Upgrades to v5.48.0 - build 672
 ```
 
-Version et numéro de build doivent correspondre à ce qui est effectivement dans le projet (iOS + Android).
+Version et numéro de build doivent correspondre à ce qui est effectivement dans le projet (iOS + Android) : le commit est produit par la lane `bump_version`, jamais écrit à la main (cf. [`release.md`](./release.md#version-et-build-number)).
 
 ## Découpage
 

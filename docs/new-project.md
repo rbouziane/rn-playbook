@@ -268,6 +268,10 @@ jest.mock('react-native-config', () => {
 
 Activer `enableProguardInReleaseBuilds` et `shrinkResources` dans `android/app/build.gradle`, et créer `proguard-rules.pro` — détail et pièges dans [`build-release.md`](./build-release.md#r8proguard-android).
 
+### Signature & distribution
+
+Poser Fastlane, le keystore d'upload et le *Team* Xcode avant le premier envoi à des testeurs — modèle dans `templates/fastlane/`, détail dans [`release.md`](./release.md). Le keystore se crée une fois et se sauvegarde hors du repo : il signe toutes les versions suivantes.
+
 ## 6. Vérifier avant d'écrire la première feature
 
 ```sh
@@ -283,6 +287,7 @@ Checklist de sortie de bootstrap :
 - [ ] Un composant compilé par React Compiler (`useMemoCache` dans la sortie babel, cf. [`forms.md`](./forms.md#diagnostiquer))
 - [ ] Les 3 environnements buildent et s'installent **côte à côte** sur un même device
 - [ ] Build **release** lancé et navigué sur les deux plateformes — pas seulement debug
+- [ ] `bundle exec fastlane lanes` liste les lanes, `Gemfile.lock` commité
 - [ ] `yarn quality` vert, `yarn.lock` commité
 
 Ensuite seulement : première feature, en suivant [`recipes.md`](./recipes.md#créer-une-feature).

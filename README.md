@@ -88,11 +88,12 @@ Règle d'or : toute nouvelle convention récurrente s'encode en règle ESLint qu
 
 | Fichier | Rôle |
 |---|---|
-| `docs/` | 27 fichiers de conventions — index dans `REACT-NATIVE.md` |
+| `docs/` | 28 fichiers de conventions — index dans `REACT-NATIVE.md` |
 | `eslint.js` | Config ESLint partageable (règles encodables des docs) |
 | `CLAUDE.template.md` | CLAUDE.md de base à copier et customiser par projet |
 | `templates/agents/` | Agent `rn-reviewer`, installé dans `.claude/agents/` par `rn-playbook init` |
 | `templates/commands/` | Commande `/review`, installée dans `.claude/commands/` par `rn-playbook init` |
 | `templates/settings.local.json` | Permissions Claude installées (fusionnées) dans `.claude/settings.local.json` par `rn-playbook init` |
 | `templates/patches/` | Patch gesture-handler du ripple Android (coins arrondis), à poser avec `yarn patch` — cf. `docs/components.md#pressable-partagé` |
+| `templates/fastlane/` | `Fastfile` et `Pluginfile` de départ (Firebase App Distribution, TestFlight, Play Store, bump de version), à copier dans `fastlane/` — cf. `docs/release.md` |
 | `bin/rn-playbook.js` | CLI `npx rn-playbook init` — installe/rafraîchit les assets + branche eslint & scripts |

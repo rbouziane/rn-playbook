@@ -113,6 +113,6 @@ Bootstrap d'un projet neuf (init CLI, socle, configs) → [`new-project.md`](./n
 **Lire d'abord :** [`git-workflow.md`](./git-workflow.md#finir-une-release-ou-un-hotfix)
 
 1. `release/x.y.z` part de `develop`, `hotfix/x.y.z` part du tag de prod
-2. Commit de bump `🚀 Upgrades to vx.y.z - build N` (iOS + Android), QA sur build release
+2. Commit de bump via `bundle exec fastlane bump_version version:x.y.z` (cf. [`release.md`](./release.md#version-et-build-number)), QA sur build release, envoi TestFlight / Play Store par les lanes Fastlane
 3. Finish d'un bloc : merge `--no-ff` dans `main`, tag, merge `--no-ff` dans `develop`, `yarn quality` vert sur `develop`
 4. Vérifier : `git log --oneline --no-merges develop..main` est vide
