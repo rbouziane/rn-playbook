@@ -53,7 +53,7 @@ git checkout -b develop
 
 - `applicationId` (`android/app/build.gradle`) et `PRODUCT_BUNDLE_IDENTIFIER` (Xcode) en reverse-DNS
 - Nom affiché : `android/app/src/main/res/values/strings.xml` et `Info.plist` (`CFBundleDisplayName`)
-- Icônes et splash sur les deux plateformes
+- Icônes sur les deux plateformes, splash natif réduit à la couleur de fond (cf. [`splash.md`](./splash.md))
 
 ## 2. Brancher le playbook
 

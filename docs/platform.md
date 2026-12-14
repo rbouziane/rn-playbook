@@ -61,6 +61,7 @@ En edge-to-edge, React Native lit l'attribut de thème `android:enforceNavigatio
 
 - **Écran avec barre d'onglets native** : la barre (`BottomNavigationView` de react-native-screens) reçoit les insets et s'étend sous les boutons — son fond continue jusqu'en bas, sans démarcation
 - **Écran sans barre d'onglets** : le contenu défile sous les boutons, et le layout d'écran pose un `NavigationBarScrim` de la **couleur exacte du voile natif** — l'utilisateur ne doit pas voir que c'est du custom. Absent en navigation par gestes (la poignée reste dégagée, comme le fait Android)
+- **Splash et écrans plein fond sans contenu qui défile** : aucun scrim, le fond court sous les boutons (cf. [`splash.md`](./splash.md#barres-système))
 
 ```ts
 // shared/theme/colors.ts

@@ -35,6 +35,7 @@ Ce fichier est l'**index unique** de la doc. Lire le sous-fichier correspondant 
 | Formulaires & inputs | [`forms.md`](./forms.md) | Champ de saisie, validation, clavier, soumission |
 | Assets | [`assets.md`](./assets.md) | Ajout de SVG, image, font, son |
 | Plateforme & a11y | [`platform.md`](./platform.md) | Safe areas, barres système, iOS/Android, permissions, accessibilité |
+| Splash screen | [`splash.md`](./splash.md) | Écran de lancement natif, splash JS, passage vers la première stack |
 | Grands écrans | [`adaptive-layout.md`](./adaptive-layout.md) | Tout écran ou composant dimensionné selon l'écran : tablette, pliable, grilles, carrousels, images pleine largeur |
 | i18n | [`i18n.md`](./i18n.md) | Ajout de string visible utilisateur |
 | Tests | [`testing.md`](./testing.md) | Écriture de tests, mocks, fixtures |
