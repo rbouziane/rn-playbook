@@ -161,6 +161,7 @@ const isColorScheme = (value: string | undefined): value is COLOR_SCHEME =>
 
 export const setColorScheme = (colorScheme: COLOR_SCHEME) => {
   Appearance.setColorScheme(colorScheme);
+  NativeAppTheme?.setMode(colorScheme);
   getMMKV().set(STORAGE_KEY.COLOR_SCHEME, colorScheme);
 };
 
@@ -169,6 +170,8 @@ export const restoreColorScheme = () => {
 
   if (isColorScheme(colorScheme)) {
     Appearance.setColorScheme(colorScheme);
+    // Also replays a choice stored before the native side knew about it.
+    NativeAppTheme?.setMode(colorScheme);
   }
 };
 ```
@@ -196,7 +199,76 @@ if (!isColorSchemeRestored) {
 }
 ```
 
-`Appearance.setColorScheme()` met à jour l'état JS de façon synchrone : le premier rendu est déjà dans le bon thème. Seule limite : le fond de lancement natif suit le thème du **système**. Si le choix enregistré diffère, le changement se voit au passage fond natif → splash JS. On ne peut pas l'éviter sans stockage natif.
+`Appearance.setColorScheme()` met à jour l'état JS de façon synchrone : le premier rendu est déjà dans le bon thème. Reste le fond de lancement natif, dessiné **avant** le JS : il suit le thème du système, donc un choix différent se voit en flash au passage fond natif → splash JS.
+
+### Miroir natif du choix (Android)
+
+Android sait appliquer le choix dès la première image, à condition de le lui confier côté natif. Un TurboModule `AppTheme` (spec dans `shared/native/NativeAppTheme.ts`, `codegenConfig` dans `package.json`) reçoit le mode à chaque `setColorScheme()` **et** au `restoreColorScheme()` du démarrage (rattrape un choix enregistré avant l'arrivée du module) :
+
+- **Android 12+** : `UiModeManager.setApplicationNightMode()` — persisté par le système, qui l'applique aussi au splash système
+- **Avant 12** : SharedPreferences + `AppCompatDelegate.setDefaultNightMode()`, rejoué dans `MainApplication.onCreate()` avant la création de l'activité
+
+L'activité démarre alors dans le bon mode : `values-night` (fond de lancement, booléen des boutons de navigation) est résolu correctement dès la première image.
+
+```ts
+// shared/native/NativeAppTheme.ts
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- codegen only parses interfaces
+export interface Spec extends TurboModule {
+  // 'light' | 'dark'
+  setMode(mode: string): void;
+}
+
+// Android only: lets the native launch window follow the in-app theme.
+export default TurboModuleRegistry.get<Spec>('AppTheme');
+```
+
+```kotlin
+// android/.../theme/AppTheme.kt
+object AppTheme {
+  private const val PREFS = "app_theme"
+  private const val KEY_MODE = "mode"
+
+  fun apply(context: Context, mode: String) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      // Persisted by the system, which also uses it for the launch splash.
+      context
+          .getSystemService(UiModeManager::class.java)
+          .setApplicationNightMode(
+              when (mode) {
+                "light" -> UiModeManager.MODE_NIGHT_NO
+                "dark" -> UiModeManager.MODE_NIGHT_YES
+                else -> UiModeManager.MODE_NIGHT_AUTO
+              })
+      return
+    }
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_MODE, mode).apply()
+    applyCompat(mode)
+  }
+
+  // Pre-Android 12 nothing persists the mode: replay it before the activity starts.
+  fun restore(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      return
+    }
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_MODE, null)?.let {
+      applyCompat(it)
+    }
+  }
+
+  private fun applyCompat(mode: String) {
+    AppCompatDelegate.setDefaultNightMode(
+        when (mode) {
+          "light" -> AppCompatDelegate.MODE_NIGHT_NO
+          "dark" -> AppCompatDelegate.MODE_NIGHT_YES
+          else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        })
+  }
+}
+```
+
+Le module (`AppThemeModule` qui étend `NativeAppThemeSpec` et délègue à `AppTheme.apply`) s'enregistre via un `BaseReactPackage` ajouté à la `PackageList` de `MainApplication`, qui appelle aussi `AppTheme.restore(this)` avant `loadReactNative(this)`. Ajouter un `codegenConfig` demande un `pod install` (le codegen iOS tourne aussi, sans implémentation iOS) et un rebuild complet.
+
+**iOS : pas d'équivalent.** L'écran de lancement est affiché par le système avant tout code de l'app et ne suit que le thème du système (`overrideUserInterfaceStyle` n'y change rien). Un choix différent du système garde un bref flash au lancement — accepté tant qu'il n'y a pas de retour utilisateur. La seule parade serait un splash de couleur fixe, indépendante du thème, suivi d'un fondu vers l'app.
 
 ### Ce qui suit le thème hors des composants
 
@@ -205,7 +277,7 @@ if (!isColorSchemeRestored) {
 | Header, tab bar, fond des écrans | Thème React Navigation construit depuis `useTheme()` (`DarkTheme` ou `DefaultTheme` + tokens) ; `themeScreen` ne porte **aucune** couleur | ci-dessous |
 | Barre d'état | `statusBarStyle` déduit de `colorScheme`, dans les `screenOptions` de **chaque** stack — jamais le composant `StatusBar` | [`platform.md`](./platform.md#barres-système) |
 | Boutons de navigation Android | `values-night` au lancement + `onConfigurationChanged` ensuite | [`platform.md`](./platform.md#barre-de-navigation-android-3-boutons) |
-| Fond de lancement | Variante dark de la color set iOS et de `values-night/colors.xml` | [`splash.md`](./splash.md) |
+| Fond de lancement | Variante dark de la color set iOS et de `values-night/colors.xml` ; Android : miroir natif du choix (ci-dessus) | [`splash.md`](./splash.md) |
 | Ripple Android | Encre choisie selon le **fond pressé**, pas selon le thème | [`components.md`](./components.md) |
 
 ```ts

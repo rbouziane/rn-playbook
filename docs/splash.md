@@ -6,6 +6,7 @@
 
 - **Deux temps** : l'écran de lancement natif montre **la couleur de fond, rien d'autre** ; le splash JS (`features/init`) pose le logo, l'anime, puis part
 - **Une seule couleur partout** : storyboard iOS, root view iOS, `windowBackground` Android, splash Android 12+ et fond du splash JS = `theme.colors.background` (et sa variante dark). Aucun saut visuel d'une étape à l'autre
+- **Thème choisi dans l'app** : Android l'applique dès le fond de lancement grâce au miroir natif ; iOS montre toujours le thème du système au lancement (cf. [`theming.md`](./theming.md#miroir-natif-du-choix-android))
 - **Pas de logo dans le natif** : un logo typographique ne se dessine pas fiablement dans un storyboard (fonts custom) ni dans un drawable, et un logo natif décalé d'un pixel de celui du JS se voit. Le logo vit dans le splash JS
 - **Pas de paquet de splash** (`react-native-bootsplash`…) : quand les fonds coïncident, la bascule natif → JS est déjà invisible
 - **Aucune barre visible** : le fond passe sous la barre d'état et sous la barre de navigation Android, sans bande derrière les boutons
