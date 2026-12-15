@@ -98,7 +98,7 @@ export default ItemsStack;
 
 ### `screenOptions` centralisés
 
-Factory `ScreenOptions({ title, showBackButton, showHelpButton })` exposée par `AppNavigator.tsx` et réutilisée par tous les stacks. Pour cacher le header / appliquer le style standard, utiliser `themeScreen.hideHeader` et `themeScreen.headerStyle` depuis `~shared/theme/themeScreen` (seule exception à l'import agrégé `theme` : les presets de navigation ont leur propre module).
+Factory `ScreenOptions({ title, showBackButton, showHelpButton })` exposée par `AppNavigator.tsx` et réutilisée par tous les stacks. Pour cacher le header / appliquer le style standard, utiliser `themeScreen.hideHeader` et `themeScreen.headerStyle` depuis `~shared/theme/themeScreen` — plus `themeScreen.statusBar[colorScheme]` dans les `screenOptions` de chaque stack (cf. [`platform.md`](./platform.md#barres-système)) (seule exception à l'import agrégé `theme` : les presets de navigation ont leur propre module).
 
 ### Hiérarchie : auth, tabs, écrans profonds
 
@@ -176,6 +176,20 @@ Toute navigation **hors composant écran** passe par une classe utilitaire `Navi
 - d'appeler `navigate()` / `goBack()` depuis n'importe où (services, reducers, hooks non-React, callbacks de libs natives)
 - de centraliser les checks de sécurité (`isReady()`, `canGoBack()`)
 - d'éviter les crashs si la navigation est appelée trop tôt (avant que le navigator soit monté)
+
+Le ref se crée une fois et se branche sur le `NavigationContainer` — sans ce branchement, `isReady()` reste faux et chaque appel est ignoré en silence :
+
+```ts
+// ~navigators/navigation-utilities.ts
+import { createNavigationContainerRef } from '@react-navigation/native';
+
+export const navigationRef = createNavigationContainerRef();
+```
+
+```tsx
+// App.tsx
+<NavigationContainer ref={navigationRef} theme={navigationTheme}>
+```
 
 ```ts
 // ~navigators/NavigatorUtils.ts

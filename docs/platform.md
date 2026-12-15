@@ -6,7 +6,7 @@ Tout ce qui touche à l'OS : zones sûres, barres système, différences iOS/And
 
 - App **edge-to-edge** : le contenu passe sous les barres système, les insets gèrent le clearance
 - Insets via `useSafeAreaInsets()` appliqués en **padding ciblé** — pas de `SafeAreaView` englobant par défaut
-- Style des barres système centralisé (un seul endroit décide light/dark) — jamais de `StatusBar` posé au cas par cas dans les écrans
+- Style de la barre d'état via l'option `statusBarStyle` de native-stack, posée sur **chaque** stack depuis le theme — jamais le composant `StatusBar` de RN
 - Android : pas de voile système derrière les 3 boutons (`enforceNavigationBarContrast=false`) — la barre d'onglets passe dessous, les autres écrans posent un voile maison de la couleur exacte du voile natif
 - Différences de plateforme : `Platform.select({ ios, android })` inline pour une valeur, fichier `.ios.tsx`/`.android.tsx` pour un comportement
 - Toute demande de permission passe par un hook dédié qui gère les 3 états : non demandée / accordée / refusée (avec chemin vers les réglages)
@@ -42,8 +42,30 @@ Règles :
 
 ## Barres système
 
-- Le style (icônes claires/sombres) suit le **theme**, décidé à un seul endroit (composant racine / layout d'écran standard), jamais écran par écran
-- Changement ponctuel justifié (ex : écran photo plein écran) : le composant qui l'impose le **restaure** au démontage
+- Le style (icônes claires/sombres) suit le **theme**, décidé à un seul endroit : `themeScreen.statusBar[colorScheme]`, étalé dans les `screenOptions` de **chaque** navigator stack (racine et stacks d'onglet)
+- **Jamais le composant `StatusBar` de RN** : avec native-stack, iOS est en `UIViewControllerBasedStatusBarAppearance = YES` (requis par `statusBarStyle`), et le composant y est ignoré ; sur Android, il se dispute la barre avec react-native-screens
+- Un écran sans `statusBarStyle` n'hérite de rien de fiable : react-native-screens retombe sur `light` sur Android (icônes blanches sur fond clair au retour d'un écran qui en posait un) et sur un `auto` qui ne suit pas toujours un changement de thème sur iOS. D'où l'option sur **tous** les stacks, pas seulement là où elle change
+- Changement ponctuel justifié (ex : scanner plein écran sur fond noir) : `statusBarStyle` dans les `options` de cet écran, qui priment sur les `screenOptions` — rien à restaurer
+
+```ts
+// shared/theme/themeScreen.ts
+const statusBar = {
+  [COLOR_SCHEME.LIGHT]: { statusBarStyle: 'dark' },
+  [COLOR_SCHEME.DARK]: { statusBarStyle: 'light' },
+} satisfies Record<COLOR_SCHEME, NativeStackNavigationOptions>;
+```
+
+```tsx
+// navigators/XxxStack.tsx
+const { colorScheme } = useTheme();
+
+<Stack.Navigator
+  screenOptions={{
+    ...themeScreen.headerStyle,
+    ...themeScreen.statusBar[colorScheme],
+  }}
+>
+```
 
 ### Barre de navigation Android (3 boutons)
 
@@ -57,7 +79,32 @@ En edge-to-edge, React Native lit l'attribut de thème `android:enforceNavigatio
 <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
 ```
 
-(`xmlns:tools="http://schemas.android.com/tools"` sur `<resources>`.) Le second attribut est indispensable : sans voile système, RN ne règle plus la couleur des boutons, qui restent blancs sur fond clair. Une app avec mode sombre le pilote depuis le code (`WindowInsetsControllerCompat.isAppearanceLightNavigationBars`) selon le thème.
+(`xmlns:tools="http://schemas.android.com/tools"` sur `<resources>`.) Le second attribut est indispensable : sans voile système, RN ne règle plus la couleur des boutons, qui restent blancs sur fond clair.
+
+Avec un mode sombre, deux étages :
+
+- **Au lancement** : l'attribut pointe sur un booléen qui bascule dans `values-night` — boutons clairs sur fond sombre quand le système est en sombre
+- **Ensuite** : `uiMode` est dans les `configChanges` du template RN, donc un changement de thème (système, ou `Appearance.setColorScheme` — cf. [`theming.md`](./theming.md#source-du-thème--appearance-pas-de-context)) ne recrée pas l'activité et l'attribut garde sa valeur de lancement. `MainActivity` recolore les boutons à chaque changement — y compris quand le choix enregistré est réappliqué au démarrage
+
+```xml
+<!-- values/bools.xml ; values-night/bools.xml : false -->
+<bool name="light_navigation_bar">true</bool>
+
+<!-- values/styles.xml -->
+<item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/light_navigation_bar</item>
+```
+
+```kotlin
+// MainActivity.kt
+// uiMode is in configChanges, so a scheme change (system or Appearance.setColorScheme) does not recreate the
+// activity: windowLightNavigationBar keeps its launch value and the navigation buttons must be recoloured here.
+override fun onConfigurationChanged(newConfig: Configuration) {
+  super.onConfigurationChanged(newConfig)
+  val isNight =
+      (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+  WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightNavigationBars = !isNight
+}
+```
 
 - **Écran avec barre d'onglets native** : la barre (`BottomNavigationView` de react-native-screens) reçoit les insets et s'étend sous les boutons — son fond continue jusqu'en bas, sans démarcation
 - **Écran sans barre d'onglets** : le contenu défile sous les boutons, et le layout d'écran pose un `NavigationBarScrim` de la **couleur exacte du voile natif** — l'utilisateur ne doit pas voir que c'est du custom. Absent en navigation par gestes (la poignée reste dégagée, comme le fait Android)

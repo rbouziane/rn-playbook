@@ -50,7 +50,7 @@ Si l'app supporte plusieurs thèmes (light/dark), certaines couleurs varient sel
 | Composant **avec** hook de thème                             | Hook dynamique  | `const { colors } = useTheme()`      |
 | Composant **sans** hook de thème (couleurs toutes statiques) | Import statique | `theme.colors.xxx` dans `StyleSheet` |
 
-`useTheme()` est exposé par le `ThemeContext` (`~shared/contexts`).
+`useTheme()` est un hook du module theme (`~shared/theme`), sans context : cf. [Source du thème](#source-du-thème--appearance-pas-de-context).
 
 **Ne jamais mélanger les deux dans le même fichier.** Si un composant a déjà le hook de thème, toutes ses couleurs viennent du hook.
 
@@ -82,6 +82,156 @@ const { colors } = useTheme(); // conflit de nom
 ```
 
 Pour savoir si une couleur est statique : vérifier dans `colors.ts` si la valeur est identique dans tous les thèmes.
+
+### Source du thème : `Appearance`, pas de context
+
+Le thème actif est celui de l'OS, lu par `useColorScheme()`. Forcer clair ou sombre passe par `Appearance.setColorScheme()` : le changement atteint aussi les vues **natives** (tab bar, header, clavier, alertes). Un `ThemeContext` maison ne changerait que le JS — la tab bar native resterait dans l'autre thème. Aucun état React à partager : `useTheme()` est un hook simple, sans Provider.
+
+```
+shared/theme/
+├── constants/ColorScheme.ts        # enum COLOR_SCHEME { LIGHT = 'light', DARK = 'dark' }
+├── hooks/useTheme.ts
+├── hooks/useColorSchemeRestore.ts
+└── utils/colorScheme.ts            # setColorScheme, restoreColorScheme
+```
+
+```ts
+// shared/theme/hooks/useTheme.ts
+export const useTheme = () => {
+  const colorScheme =
+    useColorScheme() === COLOR_SCHEME.DARK
+      ? COLOR_SCHEME.DARK
+      : COLOR_SCHEME.LIGHT;
+
+  return {
+    colorScheme,
+    colors: themeColors[colorScheme],
+    style: themeStyle[colorScheme],
+  };
+};
+```
+
+En plus de `theme`, `~shared/theme` exporte `useTheme`, `useColorSchemeRestore`, `setColorScheme`, `COLOR_SCHEME` et le type `ThemeColors`. Les palettes (`themeColors`, `themeStyle`) restent internes au module.
+
+### Palettes
+
+```ts
+// shared/theme/colors.ts
+export const colors = {
+  primary: '#FFAA00',
+  textOnPrimary: '#182126',
+  // … identiques dans les deux thèmes
+} as const;
+
+const lightColors = {
+  background: '#FBFAF8',
+  textPrimary: '#182126',
+  // …
+};
+
+const darkColors: Record<keyof typeof lightColors, string> = {
+  background: '#0E1417',
+  textPrimary: '#F2F0EB',
+  // …
+};
+
+export const themeColors = {
+  [COLOR_SCHEME.LIGHT]: { ...colors, ...lightColors },
+  [COLOR_SCHEME.DARK]: { ...colors, ...darkColors },
+};
+
+export type ThemeColors = (typeof themeColors)[COLOR_SCHEME];
+```
+
+- `theme.colors` ne contient **que** les couleurs fixes : lire une couleur variable via `theme.colors` ne compile pas
+- `useTheme().colors` contient fixes **et** variables : un fichier qui a le hook prend toutes ses couleurs au même endroit
+- `darkColors` est typé sur les clés de `lightColors` : un token oublié dans une palette ne compile pas
+- Un preset de `style.ts` qui porte des couleurs (ombre, verre) devient une fonction `createStyle(colors)` évaluée une fois par palette, lue via `useTheme().style` et retirée de `theme`
+
+### Choix de l'utilisateur, persisté
+
+- **Premier lancement** (rien d'enregistré) : l'app suit le thème du système, et continue de le suivre
+- **Choix fait** : `setColorScheme()` l'applique via `Appearance` et l'enregistre dans MMKV
+- **Lancements suivants** : le choix est réappliqué **avant le premier rendu**. MMKV chiffré n'est lisible qu'après la réponse du Keychain (cf. [`storage.md`](./storage.md#usage-côté-composant)) : `App` ne rend rien d'ici là, et le fond de lancement natif reste affiché — pas de flash de l'autre thème
+
+```ts
+// shared/theme/utils/colorScheme.ts
+const isColorScheme = (value: string | undefined): value is COLOR_SCHEME =>
+  Object.values(COLOR_SCHEME).some(colorScheme => colorScheme === value);
+
+export const setColorScheme = (colorScheme: COLOR_SCHEME) => {
+  Appearance.setColorScheme(colorScheme);
+  getMMKV().set(STORAGE_KEY.COLOR_SCHEME, colorScheme);
+};
+
+export const restoreColorScheme = () => {
+  const colorScheme = getMMKV().getString(STORAGE_KEY.COLOR_SCHEME);
+
+  if (isColorScheme(colorScheme)) {
+    Appearance.setColorScheme(colorScheme);
+  }
+};
+```
+
+```ts
+// shared/theme/hooks/useColorSchemeRestore.ts
+export const useColorSchemeRestore = () => {
+  const [isColorSchemeRestored, setIsColorSchemeRestored] = useState(false);
+
+  useEffect(() => {
+    isMMKVSecureReadyPromise.then(() => {
+      restoreColorScheme();
+      setIsColorSchemeRestored(true);
+    });
+  }, []);
+
+  return { isColorSchemeRestored };
+};
+```
+
+```tsx
+// App.tsx — après tous les hooks
+if (!isColorSchemeRestored) {
+  return null;
+}
+```
+
+`Appearance.setColorScheme()` met à jour l'état JS de façon synchrone : le premier rendu est déjà dans le bon thème. Seule limite : le fond de lancement natif suit le thème du **système**. Si le choix enregistré diffère, le changement se voit au passage fond natif → splash JS. On ne peut pas l'éviter sans stockage natif.
+
+### Ce qui suit le thème hors des composants
+
+| Élément | Comment | Détail |
+| --- | --- | --- |
+| Header, tab bar, fond des écrans | Thème React Navigation construit depuis `useTheme()` (`DarkTheme` ou `DefaultTheme` + tokens) ; `themeScreen` ne porte **aucune** couleur | ci-dessous |
+| Barre d'état | `statusBarStyle` déduit de `colorScheme`, dans les `screenOptions` de **chaque** stack — jamais le composant `StatusBar` | [`platform.md`](./platform.md#barres-système) |
+| Boutons de navigation Android | `values-night` au lancement + `onConfigurationChanged` ensuite | [`platform.md`](./platform.md#barre-de-navigation-android-3-boutons) |
+| Fond de lancement | Variante dark de la color set iOS et de `values-night/colors.xml` | [`splash.md`](./splash.md) |
+| Ripple Android | Encre choisie selon le **fond pressé**, pas selon le thème | [`components.md`](./components.md) |
+
+```ts
+// navigators/hooks/useNavigationTheme.ts
+export const useNavigationTheme = () => {
+  const { colorScheme, colors } = useTheme();
+
+  return useMemo(() => {
+    const base = colorScheme === COLOR_SCHEME.DARK ? DarkTheme : DefaultTheme;
+
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        primary: colors.textPrimary,
+        background: colors.background,
+        card: colors.background,
+        text: colors.textPrimary,
+        border: colors.border,
+      },
+    } satisfies Theme;
+  }, [colorScheme, colors]);
+};
+```
+
+Le header natif lit `card` (fond), `primary` (teinte iOS) et `text` ; la tab bar native lit `card` et `text` ; le contenu des écrans lit `background`. Une couleur posée en dur dans `themeScreen` les figerait dans un seul thème.
 
 ---
 
@@ -184,7 +334,7 @@ Les ombres vivent dans `shared/theme/style.ts` (presets `glass`, `card`…) et s
 - `boxShadow` (New Architecture, iOS et Android) ne dessine une ombre externe qu'**à l'extérieur** de la boîte, accepte plusieurs couches et l'`inset` : une ombre CSS de maquette se reprend telle quelle
 
 ```ts
-// shared/theme/style.ts
+// shared/theme/style.ts — avec un mode sombre, dans createStyle(colors) (cf. Palettes)
 // boxShadow draws outset shadows outside the border box only: elevation would show through translucent fills on Android.
 glass: {
   backgroundColor: colors.glass,

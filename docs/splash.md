@@ -143,7 +143,7 @@ Le splash ne montre aucune barre : le fond court sous la barre d'état et sous l
 - `android:enforceNavigationBarContrast` à `false` dans `BaseAppTheme` : pas de voile système derrière les boutons
 - Le splash **ne pose aucun scrim** : il n'utilise pas le layout d'écran qui en ajoute un (ou le désactive explicitement, cf. [`platform.md`](./platform.md))
 
-Le style de la barre d'état (`dark-content` sur fond clair) est celui de l'app : rien à changer pour le splash.
+Le style de la barre d'état est celui de la stack racine qui porte le splash (`themeScreen.statusBar`, cf. [`platform.md`](./platform.md#barres-système)) : rien à changer pour le splash.
 
 Toute modif native (storyboard, color set, ressources Android) demande un **rebuild complet**.
 

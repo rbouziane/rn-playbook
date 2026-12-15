@@ -45,7 +45,7 @@ shared/
 ├── layout/
 │   └── components/     # Échafaudage d'écran (ScreenContainer, top bars, ScreenCTA…)
 ├── constants/    # Constantes qui n'appartiennent à aucun module (Env…)
-├── contexts/     # Contexts globaux (ThemeContext…)
+├── contexts/     # Contexts globaux (session…)
 ├── hooks/        # Hooks agnostiques (useDebounce, useAppState…)
 ├── services/     # Services transverses (audio, haptics…) — modules non-React
 ├── storage/      # Module MMKV : chiffrement, clés (cf. storage.md)

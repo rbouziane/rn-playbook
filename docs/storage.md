@@ -19,6 +19,22 @@ MMKV chiffré, Keychain, persister TanStack Query, versioning du cache.
 
 Génération aléatoire 256 bits (32 bytes hex), stockée dans le Keychain via `react-native-keychain`. Récupérée si déjà existante, sinon générée à la première ouverture.
 
+Hermes n'a **pas** de `crypto.getRandomValues` : sans polyfill, la génération lève une `ReferenceError`, l'instance chiffrée n'est jamais créée et tout reste dans le fallback non chiffré, sans erreur visible. Le polyfill `react-native-get-random-values` (module natif, rebuild) s'importe **en premier** dans `index.js`, avant tout autre import, et le global se déclare pour TypeScript :
+
+```js
+// index.js
+// Polyfills crypto.getRandomValues (MMKV encryption key): must run before any other import.
+import 'react-native-get-random-values';
+```
+
+```ts
+// app/types/crypto.d.ts
+// Polyfilled by react-native-get-random-values, imported first in index.js.
+declare const crypto: {
+  getRandomValues: <T extends ArrayBufferView>(array: T) => T;
+};
+```
+
 ```ts
 // ~shared/storage/encryption.ts
 import * as Keychain from 'react-native-keychain';
@@ -73,7 +89,7 @@ const crashlytics = getCrashlytics();
 let fallbackMMKV: MMKV | null = createMMKV({ id: 'fallback-mmkv' });
 let secureMMKV: MMKV | null = null;
 
-const migrateData = async (from: MMKV, to: MMKV) => {
+const migrateData = (from: MMKV, to: MMKV) => {
   const keys = from.getAllKeys();
 
   for (const key of keys) {
@@ -88,6 +104,7 @@ const migrateData = async (from: MMKV, to: MMKV) => {
 
 let resolveIsMMKVSecureReady: (() => void) | null = null;
 
+// Resolves once the stored data is readable: on the secure instance, or on the fallback if the Keychain failed.
 export const isMMKVSecureReadyPromise = new Promise<void>(resolve => {
   resolveIsMMKVSecureReady = resolve;
 });
@@ -102,26 +119,28 @@ export const initializeSecureMMKV = async () => {
     secureMMKV = createMMKV({ id: 'secure-mmkv', encryptionKey });
 
     if (fallbackMMKV) {
-      await migrateData(fallbackMMKV, secureMMKV);
+      migrateData(fallbackMMKV, secureMMKV);
       fallbackMMKV = null;
     }
-
-    if (resolveIsMMKVSecureReady) {
-      resolveIsMMKVSecureReady();
-      resolveIsMMKVSecureReady = null;
-    }
-  } catch (error: any) {
-    console.error(`[Error] initializeSecureMMKV: ${error.message}`);
-    crashlytics.recordError(error, '[Error] initializeSecureMMKV');
+  } catch (error) {
+    const reason = error instanceof Error ? error : new Error(String(error));
+    console.error(`[Error] initializeSecureMMKV: ${reason.message}`);
+    crashlytics.recordError(reason, '[Error] initializeSecureMMKV');
+  } finally {
+    resolveIsMMKVSecureReady?.();
+    resolveIsMMKVSecureReady = null;
   }
 };
 
 export const getMMKV = (): MMKV => {
-  return secureMMKV ?? fallbackMMKV!;
+  // One of the two is always set: the fallback is only dropped once the secure instance exists.
+  return (secureMMKV ?? fallbackMMKV) as MMKV;
 };
 ```
 
-`initializeSecureMMKV()` est appelée **une fois** au démarrage de l'app (par exemple dans le splash screen, avant tout accès aux données utilisateur).
+`initializeSecureMMKV()` est appelée **une fois**, dans `index.js` avant `AppRegistry.registerComponent` : le Keychain répond pendant que le bundle monte, et une donnée lue au démarrage (thème, session) l'attend le moins possible.
+
+La promesse se résout dans le `finally`, **même si le Keychain échoue** : une racine qui l'attend (cf. [`theming.md`](./theming.md#choix-de-lutilisateur-persisté)) resterait sinon bloquée sur le fond de lancement. En cas d'échec, l'app tourne sur le fallback et l'erreur part dans Crashlytics.
 
 ### Persister TanStack Query
 
@@ -167,7 +186,12 @@ export const clientPersister = createAsyncStoragePersister({
 
 ### Usage côté composant
 
-Lecture et écriture **synchrones**, via `getMMKV()` directement. Pas besoin d'attendre `isMMKVSecureReadyPromise` côté composant : le fallback est dispo immédiatement et la migration est transparente.
+Lecture et écriture **synchrones**, via `getMMKV()` directement.
+
+Le fallback ne sert qu'au tout premier lancement : dès la première migration, les données vivent dans l'instance chiffrée. Lancement suivant, **avant** `isMMKVSecureReadyPromise`, `getMMKV()` renvoie un fallback vide : une lecture faite à ce moment ne trouve rien et n'échoue pas.
+
+- **Lecture au démarrage** (thème, session, onboarding) : attendre la promesse — cf. [`theming.md`](./theming.md#choix-de-lutilisateur-persisté), où `App` ne rend rien d'ici là
+- **Lecture dans un écran** : synchrone, sans attendre, une fois que la racine a attendu la promesse. Sans cette attente à la racine, attendre la promesse ici aussi
 
 ```ts
 import { getMMKV } from '~shared/storage/mmkv';

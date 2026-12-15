@@ -479,7 +479,7 @@ const Pressable = memo((props: PressableProps) => {
 export default Pressable;
 ```
 
-Avec un `ThemeContext` (mode sombre), `inkFor` prend les deux encres dans les palettes claire et sombre au lieu de `theme.colors`.
+Avec un mode sombre, le composant prend ses couleurs dans `useTheme().colors` (cf. [`theming.md`](./theming.md#palettes)) et les passe à `inkFor`. L'encre dépend du **fond pressé**, pas du thème : deux encres fixes `rippleOnLight` / `rippleOnDark`, et l'encre `ripple` de la palette seulement quand il n'y a pas de fond. Un bouton ambre garde ainsi une encre sombre en thème sombre.
 
 ```tsx
 // shared/ui/components/Pressable.android.tsx

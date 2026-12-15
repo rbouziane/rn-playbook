@@ -89,7 +89,7 @@ const addPoint = useGameScoresContextSelector(ctx => ctx.addPoint);
 const { scores, addPoint } = useGameScoresContextSelector(ctx => ctx);
 ```
 
-Un hook global (`useTheme()` → `ctx => ctx`) est acceptable uniquement quand le consommateur utilise réellement la majorité des valeurs.
+Un hook global (`useGameScores()` → `ctx => ctx`) est acceptable uniquement quand le consommateur utilise réellement la majorité des valeurs.
 
 ## Placement & découpage
 
