@@ -85,21 +85,24 @@ Pour savoir si une couleur est statique : vérifier dans `colors.ts` si la valeu
 
 ### Source du thème : `Appearance`, pas de context
 
-Le thème actif est celui de l'OS, lu par `useColorScheme()`. Forcer clair ou sombre passe par `Appearance.setColorScheme()` : le changement atteint aussi les vues **natives** (tab bar, header, clavier, alertes). Un `ThemeContext` maison ne changerait que le JS — la tab bar native resterait dans l'autre thème. Aucun état React à partager : `useTheme()` est un hook simple, sans Provider.
+Le thème actif est celui de l'OS, lu via `Appearance.getColorScheme()`. Forcer clair ou sombre passe par `Appearance.setColorScheme()` : le changement atteint aussi les vues **natives** (tab bar, header, clavier, alertes). Un `ThemeContext` maison ne changerait que le JS — la tab bar native resterait dans l'autre thème. Aucun état React à partager : `useTheme()` est un hook simple, sans Provider.
+
+Pas de `useColorScheme()` : `Appearance.setColorScheme()` met à jour `getColorScheme()` tout de suite, mais `useColorScheme()` ne re-rend qu'à l'événement natif `appearanceChanged`. Sur Android, cet événement suit un changement de configuration `uiMode` : le JS se repeint en retard, et un `Switch` contrôlé branché sur le thème revient en arrière puis rebascule. `useTheme()` s'abonne donc via `subscribeToColorScheme`, qui notifie dès `setColorScheme()` **et** relaie l'événement natif (changement de thème système).
 
 ```
 shared/theme/
 ├── constants/ColorScheme.ts        # enum COLOR_SCHEME { LIGHT = 'light', DARK = 'dark' }
 ├── hooks/useTheme.ts
 ├── hooks/useColorSchemeRestore.ts
-└── utils/colorScheme.ts            # setColorScheme, restoreColorScheme
+└── utils/colorScheme.ts            # setColorScheme, restoreColorScheme, subscribeToColorScheme
 ```
 
 ```ts
 // shared/theme/hooks/useTheme.ts
 export const useTheme = () => {
   const colorScheme =
-    useColorScheme() === COLOR_SCHEME.DARK
+    useSyncExternalStore(subscribeToColorScheme, Appearance.getColorScheme) ===
+    COLOR_SCHEME.DARK
       ? COLOR_SCHEME.DARK
       : COLOR_SCHEME.LIGHT;
 
@@ -156,12 +159,31 @@ export type ThemeColors = (typeof themeColors)[COLOR_SCHEME];
 
 ```ts
 // shared/theme/utils/colorScheme.ts
+const listeners = new Set<() => void>();
+
 const isColorScheme = (value: string | undefined): value is COLOR_SCHEME =>
   Object.values(COLOR_SCHEME).some(colorScheme => colorScheme === value);
 
-export const setColorScheme = (colorScheme: COLOR_SCHEME) => {
+// Appearance.setColorScheme() updates getColorScheme() synchronously but only notifies on the native event,
+// which Android sends after a uiMode configuration change: the JS theme would repaint late.
+const applyColorScheme = (colorScheme: COLOR_SCHEME) => {
   Appearance.setColorScheme(colorScheme);
+  listeners.forEach(listener => listener());
   NativeAppTheme?.setMode(colorScheme);
+};
+
+export const subscribeToColorScheme = (listener: () => void) => {
+  listeners.add(listener);
+  const subscription = Appearance.addChangeListener(listener);
+
+  return () => {
+    listeners.delete(listener);
+    subscription.remove();
+  };
+};
+
+export const setColorScheme = (colorScheme: COLOR_SCHEME) => {
+  applyColorScheme(colorScheme);
   getMMKV().set(STORAGE_KEY.COLOR_SCHEME, colorScheme);
 };
 
@@ -169,9 +191,8 @@ export const restoreColorScheme = () => {
   const colorScheme = getMMKV().getString(STORAGE_KEY.COLOR_SCHEME);
 
   if (isColorScheme(colorScheme)) {
-    Appearance.setColorScheme(colorScheme);
     // Also replays a choice stored before the native side knew about it.
-    NativeAppTheme?.setMode(colorScheme);
+    applyColorScheme(colorScheme);
   }
 };
 ```
@@ -199,7 +220,7 @@ if (!isColorSchemeRestored) {
 }
 ```
 
-`Appearance.setColorScheme()` met à jour l'état JS de façon synchrone : le premier rendu est déjà dans le bon thème. Reste le fond de lancement natif, dessiné **avant** le JS : il suit le thème du système, donc un choix différent se voit en flash au passage fond natif → splash JS.
+`Appearance.setColorScheme()` met à jour `getColorScheme()` de façon synchrone : le premier rendu est déjà dans le bon thème. Reste le fond de lancement natif, dessiné **avant** le JS : il suit le thème du système, donc un choix différent se voit en flash au passage fond natif → splash JS.
 
 ### Miroir natif du choix (Android)
 

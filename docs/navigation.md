@@ -193,6 +193,8 @@ export const navigationRef = createNavigationContainerRef();
 
 ```ts
 // ~navigators/NavigatorUtils.ts
+import { CommonActions } from '@react-navigation/native';
+
 import { navigationRef } from '~navigators/navigation-utilities';
 
 class NavigatorUtils {
@@ -204,10 +206,9 @@ class NavigatorUtils {
       return;
     }
 
-    // `as never` : exception justifiée — navigationRef n'est pas généricisé
-    // sur le ParamList global, le typage fort est porté par les appels typés
-    // dans les écrans. Seul `as` toléré de la couche navigation.
-    navigationRef.navigate({ name, params, merge: true } as never);
+    navigationRef.dispatch(
+      CommonActions.navigate(name, params, { merge: true }),
+    );
   }
 
   /**
@@ -222,6 +223,8 @@ class NavigatorUtils {
 
 export default NavigatorUtils;
 ```
+
+`navigationRef` n'est pas typé sur un ParamList global, donc `navigationRef.navigate(name, params)` ne compile pas sans cast. `CommonActions.navigate` accepte un nom en `string` : aucun `as`, et le typage fort reste porté par les `useNavigation()` typés des écrans. La forme objet `navigate({ name, params, merge })` est dépréciée depuis React Navigation 7 (avertissement en console) : toujours `(name, params, options)`.
 
 Usage :
 
