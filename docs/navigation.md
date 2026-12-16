@@ -9,6 +9,7 @@ React Navigation : structure des stacks, typage des params, écrans, tabs, utili
 - Chaque navigator exporte son `XxxParamList` ; params = **identifiants primitifs uniquement** (jamais d'objet)
 - Hiérarchie : tunnel (non connecté) / tabs (écrans racines seuls) / details stack (tous les écrans profonds)
 - Hors composant écran → `NavigatorUtils`, jamais `useNavigation()`
+- Deep links : un scheme par environnement, chemins déclarés seulement quand un lien en a besoin (contrat public)
 
 Le détail ci-dessous.
 
@@ -32,7 +33,7 @@ Le détail ci-dessous.
 
 ### Typage des params (ParamList)
 
-Chaque navigator **exporte son `XxxParamList`**. Les clés sont les valeurs de l'enum `SCREEN_NAME` / `STACK_NAME` (computed properties). Sans param → `undefined`. Avec params → objet typé inline.
+Chaque navigator **exporte son `XxxParamList`**. Les clés sont les valeurs de l'enum `SCREEN_NAME` / `STACK_NAME` (computed properties). Sans param → `undefined`. Avec params → objet typé inline. Navigator imbriqué → `NavigatorScreenParams<EnfantParamList>`, requis par la config des deep links et par la navigation typée vers un écran d'un onglet.
 
 **Params = identifiants primitifs uniquement** (`itemId: string`, `mode: GAME_MODE`…). Jamais d'objet métier complet (`item: Item`) : l'écran cible récupère la donnée via son hook de query (cache TanStack), ce qui évite les données périmées, les params non sérialisables et les problèmes de deep linking.
 
@@ -255,3 +256,101 @@ Un écran modal se déclare dans la stack concernée avec `presentation` dans se
 | Réinitialiser la stack (ex : après login/logout) | `reset()`    |
 
 `reset()` empêche le retour en arrière — à utiliser après un changement d'état d'authentification ou de flow critique.
+
+### Deep links
+
+Un lien profond ouvre l'app sur un écran : `monprojet://listing/42`. Trois morceaux : le scheme déclaré côté natif, la config `linking` de React Navigation, et le splash qui traite l'URL de lancement à froid (cf. [`splash.md`](./splash.md#lancement-par-un-lien-ou-une-notification)).
+
+**Un scheme par environnement.** Les trois apps s'installent côte à côte (cf. [`environment.md`](./environment.md)) : si elles déclarent le même scheme, l'OS en ouvre une au hasard. Chaque environnement a le sien : `monprojet-dev://`, `monprojet-preprod://`, `monprojet://`.
+
+iOS : un build setting `APP_URL_SCHEME` par configuration, à côté d'`APP_DISPLAY_NAME`, lu par `Info.plist`. Un nom avec un tiret s'écrit entre guillemets dans le `project.pbxproj` (`APP_URL_SCHEME = "monprojet-dev";`).
+
+```xml
+<key>CFBundleURLTypes</key>
+<array>
+  <dict>
+    <key>CFBundleURLName</key>
+    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleURLSchemes</key>
+    <array>
+      <string>$(APP_URL_SCHEME)</string>
+    </array>
+  </dict>
+</array>
+```
+
+La transmission des URL au JS est dans le `SceneDelegate` du template (`RCTLinkingManager` dans `scene(_:openURLContexts:)` et `scene(_:continue:)`, `connectionOptions` passé à `startReactNative` pour le démarrage à froid) : vérifier qu'elle y est, ne rien ajouter.
+
+Android : un placeholder par flavor, avec `+=` pour ne pas écraser ceux que pose le plugin React Native (`usesCleartextTraffic`), et un intent-filter sur `MainActivity` (déjà en `launchMode="singleTask"` dans le template) :
+
+```gradle
+productFlavors {
+    dev     { dimension "env"; applicationIdSuffix ".dev";     manifestPlaceholders += [appUrlScheme: "monprojet-dev"] }
+    preprod { dimension "env"; applicationIdSuffix ".preprod"; manifestPlaceholders += [appUrlScheme: "monprojet-preprod"] }
+    prod    { dimension "env"; manifestPlaceholders += [appUrlScheme: "monprojet"] }
+}
+```
+
+```xml
+<intent-filter>
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="${appUrlScheme}" />
+</intent-filter>
+```
+
+Côté JS, le scheme est choisi par l'environnement. Il vit en trois endroits (Xcode, Gradle, JS) qu'aucun outil ne compare : le commentaire le dit.
+
+```ts
+// navigators/constants/Linking.ts
+// Must match APP_URL_SCHEME (Xcode build settings) and appUrlScheme (Android flavors): each app installed side by
+// side answers its own scheme only.
+export const URL_SCHEME = {
+  [ENV_NAME.DEV]: 'monprojet-dev',
+  [ENV_NAME.PREPROD]: 'monprojet-preprod',
+  [ENV_NAME.PROD]: 'monprojet',
+} satisfies Record<ENV_NAME, string>;
+```
+
+**Config `linking` : un chemin seulement quand un lien en a besoin.** Un chemin livré est un contrat public : il part dans un SMS, un QR code, une notification, et doit être tenu tant qu'un lien ancien circule. On n'en déclare donc pas « pour plus tard » : la config démarre vide, et chaque chemin arrive avec la fonctionnalité qui émet le lien (partage, QR code, notification).
+
+```ts
+// navigators/linking.ts
+// A path is a public contract once shipped (SMS, QR code, notification): declare one only when a link needs it.
+export const linking: LinkingOptions<AppNavigatorParamList> = {
+  prefixes: [`${URL_SCHEME[ENV.name]}://`],
+  config: {
+    // A modal opened from a link keeps the tabs underneath to close back onto.
+    initialRouteName: STACK_NAME.TAB_NAVIGATOR,
+    screens: {},
+  },
+  // The splash opens the launch URL itself, so a cold start always shows it.
+  getInitialURL: () => null,
+};
+```
+
+`initialRouteName` à la racine : sans lui, un lien vers un écran modal de l'`AppNavigator` produit un état réduit à ce modal, et sa fermeture ne mène nulle part.
+
+**Typage imposé par une config imbriquée.** Dès qu'un chemin vise un écran dans un navigator imbriqué (onglet, stack d'onglet), `LinkingOptions` exige que chaque navigator parent déclare son enfant avec `NavigatorScreenParams` (cf. [Typage des params](#typage-des-params-paramlist)). `NavigationContainer` et la ref déduisent sinon leur param list de la déclaration globale `ReactNavigation.RootParamList`, absente du projet : on leur passe le type explicitement.
+
+```tsx
+export const navigationRef = createNavigationContainerRef<AppNavigatorParamList>();
+
+<NavigationContainer<AppNavigatorParamList>
+  ref={navigationRef}
+  linking={linking}
+  theme={navigationTheme}
+>
+```
+
+**Universal links (iOS) / App Links (Android)** : un lien `https://` ouvre l'app si elle est installée, la page web sinon. Ils demandent un domaine, les associated domains (iOS), `android:autoVerify="true"` avec `<data android:scheme="https" android:host="…">`, et les fichiers de vérification servis par le domaine (`apple-app-site-association`, `assetlinks.json`). Le préfixe `https://…` s'ajoute alors à `prefixes`.
+
+**Tester** (rebuild natif après tout changement de scheme ou d'intent-filter) — app fermée, le splash doit s'afficher puis ouvrir l'écran visé, et app ouverte :
+
+```sh
+xcrun simctl openurl booted "monprojet-dev://listing/42"
+adb shell am start -W -a android.intent.action.VIEW -d "monprojet-dev://listing/42" com.monprojet.dev
+```
+
+Les tests unitaires de la résolution ne dépendent pas des chemins réels : ils mockent `~navigators/linking` avec une config de test (cf. [`splash.md`](./splash.md#test)).

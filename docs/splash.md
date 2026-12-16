@@ -252,13 +252,13 @@ Le splash part quand **deux conditions** sont remplies : le minimum d'affichage 
 
 Le splash s'affiche aussi quand l'app est ouverte à froid par un lien profond ou une notification. Le container de navigation démarre donc **toujours** sur le splash, et c'est le splash qui ouvre l'écran visé en partant.
 
-Le `linking` ne lit pas l'URL de lancement — `getInitialURL` renvoie `null` ; `subscribe` (par défaut) continue de traiter les liens reçus app ouverte :
+Le `linking` ne lit pas l'URL de lancement — `getInitialURL` renvoie `null` ; `subscribe` (par défaut) continue de traiter les liens reçus app ouverte. Config complète (scheme par environnement, chemins, typage) : [`navigation.md`](./navigation.md#deep-links).
 
 ```ts
 // navigators/linking.ts
 export const linking: LinkingOptions<AppNavigatorParamList> = {
-  prefixes: ['monprojet://', 'https://monprojet.com'],
-  config: { screens: { … } },
+  prefixes: [`${URL_SCHEME[ENV.name]}://`],
+  config: { initialRouteName: STACK_NAME.TAB_NAVIGATOR, screens: {} },
   // The splash opens the launch URL itself, so a cold start always shows it.
   getInitialURL: () => null,
 };
@@ -370,4 +370,26 @@ describe('useSplashScreenLogic', () => {
 });
 ```
 
-Avec une intention de lancement, `resolveLaunchState` se teste à part, `Linking.getInitialURL` mocké : URL connue → état de l'écran visé, URL inconnue ou absente → stack par défaut.
+Avec une intention de lancement, l'attente du minimum se fait dans une promesse : avancer les timers dans un `act` asynchrone (`await act(async () => { jest.advanceTimersByTime(…) })`) pour que le `Promise.all` se résolve avant l'assertion.
+
+`resolveLaunchState` se teste à part, `Linking.getInitialURL` mocké, avec une config `linking` **de test** : les chemins réels sont un contrat public qui démarre vide (cf. [`navigation.md`](./navigation.md#deep-links)), le test vérifie le mécanisme sans en dépendre. Cas : pas d'URL → stack par défaut ; chemin d'onglet → état imbriqué ; écran modal → onglets en dessous ; chemin inconnu → stack par défaut ; scheme d'un autre environnement → stack par défaut.
+
+```ts
+jest.mock('~navigators/linking', () => {
+  const screen = jest.requireActual('~navigators/constants/Screen');
+
+  return {
+    linking: {
+      prefixes: ['monprojet-dev://'],
+      config: {
+        initialRouteName: screen.STACK_NAME.TAB_NAVIGATOR,
+        screens: { [screen.SCREEN_NAME.SCAN]: 'scan' },
+      },
+    },
+  };
+});
+
+const launchWith = (url: string | null) => {
+  jest.spyOn(Linking, 'getInitialURL').mockResolvedValue(url);
+};
+```

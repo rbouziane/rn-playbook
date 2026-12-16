@@ -10,7 +10,7 @@ Trois environnements, un fichier `.env` par environnement, une seule porte d'acc
 - **Aucun secret réel dans un `.env`** — tout ce qui est dans le binaire est extractible en quelques minutes (cf. [Secrets](#secrets--ce-qui-na-rien-à-faire-dans-un-env))
 - Accès uniquement via **`~shared/constants/Env`**, jamais `Config.XXX` dans un composant ou un service
 - `.env.*` **jamais commités** ; un `.env.example` commité liste les clés attendues, sans valeur
-- Les 3 environnements s'installent **côte à côte** sur un même device (suffixe d'`applicationId`, nom affiché distinct)
+- Les 3 environnements s'installent **côte à côte** sur un même device (suffixe d'`applicationId`, nom affiché distinct, scheme de deep link distinct — cf. [`navigation.md`](./navigation.md#deep-links))
 - Ajout d'une clé = les 3 fichiers `.env` + `.env.example` + le type + la CI, dans le même commit
 
 Le détail ci-dessous. Bootstrap initial → [`new-project.md`](./new-project.md).

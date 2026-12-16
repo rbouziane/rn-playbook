@@ -28,7 +28,7 @@ Ce fichier est l'**index unique** de la doc. Lire le sous-fichier correspondant 
 | Contexts | [`contexts.md`](./contexts.md) | Création/édition d'un context, état partagé entre écrans |
 | Theming & design tokens | [`theming.md`](./theming.md) | Ajout de couleur, spacing, style de texte, dark mode |
 | Data fetching, gestion d'erreur | [`data-fetching.md`](./data-fetching.md) | Création de hook query/mutation, reducer, appel API |
-| Navigation | [`navigation.md`](./navigation.md) | Ajout d'écran, stack, tab, modal, navigation programmatique |
+| Navigation | [`navigation.md`](./navigation.md) | Ajout d'écran, stack, tab, modal, navigation programmatique, deep links |
 | Storage | [`storage.md`](./storage.md) | Lecture/écriture MMKV, persister TanStack |
 | Listes, scroll, optimisation | [`performance.md`](./performance.md) | Création de liste, mémoïsation, contexts, perfs |
 | Animations & gestes | [`animations.md`](./animations.md) | Toute animation, geste, reanimated, worklet |
