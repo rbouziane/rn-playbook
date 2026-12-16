@@ -41,13 +41,14 @@ app/
 shared/
 ├── assets/       # Assets transverses (svg/, images/, fonts/, sounds/)
 ├── ui/
-│   └── components/     # Primitives UI génériques (Button, Divider, AppBottomSheet, Skeleton*)
+│   └── components/     # Primitives UI génériques (Button, Divider, AppBottomSheet)
 ├── layout/
 │   └── components/     # Échafaudage d'écran (ScreenContainer, top bars, ScreenCTA…)
 ├── constants/    # Constantes qui n'appartiennent à aucun module (Env…)
 ├── contexts/     # Contexts globaux (session…)
 ├── hooks/        # Hooks agnostiques (useDebounce, useAppState…)
 ├── services/     # Services transverses (audio, haptics…) — modules non-React
+├── skeleton/     # Module skeleton : primitives, horloge du shimmer (cf. skeletons.md)
 ├── storage/      # Module MMKV : chiffrement, clés (cf. storage.md)
 ├── theme/        # Design tokens (cf. theming.md)
 ├── toast/        # Module toast : composant, context, hook, constantes

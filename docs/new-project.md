@@ -109,7 +109,7 @@ Une seule passe, puis `cd ios && bundle exec pod install` (la version de CocoaPo
 | Animations & gestes | `react-native-reanimated` `react-native-gesture-handler` | [`animations.md`](./animations.md) |
 | Data | `@tanstack/react-query` `axios` | [`data-fetching.md`](./data-fetching.md) |
 | Storage | `react-native-mmkv` `react-native-nitro-modules` (peer obligatoire de MMKV ≥ 4) `react-native-keychain` `react-native-get-random-values` (clé de chiffrement : Hermes n'a pas `crypto`) | [`storage.md`](./storage.md) |
-| Listes & UI | `@shopify/flash-list` `react-native-skeleton-placeholder` | [`performance.md`](./performance.md), [`skeletons.md`](./skeletons.md) |
+| Listes & UI | `@shopify/flash-list` (skeletons : primitives maison, sans paquet) | [`performance.md`](./performance.md), [`skeletons.md`](./skeletons.md) |
 | Assets | `react-native-svg` `@d11/react-native-fast-image` + `-D react-native-svg-transformer` `react-native-asset` | [`assets.md`](./assets.md) |
 | i18n | `i18n-js` + `react-native-localize` (locale device) | [`i18n.md`](./i18n.md) |
 | Formulaires | `react-hook-form` (dès ~3 champs interdépendants) | [`forms.md`](./forms.md) |
