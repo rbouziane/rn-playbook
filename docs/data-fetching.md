@@ -9,7 +9,9 @@ Hooks, services API, reducers, queries, mutations, et gestion d'erreur transvers
 - Le hook retourne des **propriétés nommées** (`item`, `isItemPending`, `itemError`), jamais `data` brut
 - `staleTime` + `gcTime` obligatoires (constantes `CACHE_TIME`) ; params du hook dans la `queryKey`
 - Mutations : `mutateAsync` par défaut, optimistic update dès que possible
+- Client HTTP unique (`~api/api`) qui renvoie `{ ok, status, data }` : une 4xx revient en `ok: false`, une 5xx ou un échec réseau throw — et seules ces erreurs de transport sont relancées par le `QueryClient`
 - Toute erreur : `console.error` + `crashlytics.recordError`, format `[Error] {context}: {message}` ; message utilisateur toujours `translate()`
+- Un `ErrorBoundary` racine autour du `NavigationContainer`, rien par écran
 
 Le détail et les exemples ci-dessous.
 
@@ -23,6 +25,115 @@ Une **instance HTTP unique** vit dans `app/api/` et est la seule porte de sortie
 - **Intercepteurs** : injection du token d'auth, refresh token, logging dev — jamais gérés dans les fonctions `api.ts` des features
 - Les fonctions des features consomment cette instance (`api.get<T>`, `api.post<T>`…) et ne créent **jamais** leur propre client
 - Le shape de la réponse (`response.ok`, `response.data`) est celui de l'instance centralisée — si le wrapper change, seul `app/api/` change
+
+### `app/api/api.ts`
+
+axios lève sur tout statut hors 2xx ; le wrapper le ramène à `{ ok, status, data }`, la forme que lisent les fonctions `api.ts` des features.
+
+```ts
+import axios, { type AxiosRequestConfig, type AxiosResponse } from 'axios';
+import { ENV } from '~shared/constants/Env';
+import { API_TIMEOUT_MS } from './constants/Api';
+
+export type ApiResponse<T> = {
+  ok: boolean;
+  status: number;
+  data: T | null;
+};
+
+const client = axios.create({
+  baseURL: ENV.apiUrl,
+  timeout: API_TIMEOUT_MS,
+  headers: { Accept: 'application/json' },
+  // A 4xx resolves into `ok: false` for the feature to handle; a 5xx throws like a
+  // network failure, which the query client retries (see shouldRetryQuery).
+  validateStatus: status => status < 500,
+});
+
+const toApiResponse = <T>(response: AxiosResponse<T>): ApiResponse<T> => {
+  return {
+    ok: response.status >= 200 && response.status < 300,
+    status: response.status,
+    data: response.data ?? null,
+  };
+};
+
+const api = {
+  get: async <T>(url: string, config?: AxiosRequestConfig) => {
+    return toApiResponse(await client.get<T>(url, config));
+  },
+  post: async <T>(url: string, body?: unknown, config?: AxiosRequestConfig) => {
+    return toApiResponse(await client.post<T>(url, body, config));
+  },
+  // put, patch, delete : même forme
+};
+
+export default api;
+```
+
+- **4xx → `ok: false`** : la feature décide (404 → « introuvable », 409 → conflit…) et throw un message traduit
+- **5xx, timeout, réseau → `AxiosError`** : c'est le seul type d'erreur que le `QueryClient` relance
+- Timeout dans `~api/constants/Api` (`API_TIMEOUT_MS`, ~15 s)
+
+### `app/api/queryClient.ts`
+
+Sur React Native, TanStack Query ne sait ni quand l'app revient au premier plan ni quand le réseau tombe : les deux se branchent une fois, au niveau module.
+
+```ts
+import NetInfo from '@react-native-community/netinfo';
+import { focusManager, onlineManager, QueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
+import { AppState } from 'react-native';
+import { MAX_QUERY_RETRIES } from './constants/Api';
+
+// Only transport failures (network, timeout, 5xx) are worth another try: a 4xx or a
+// malformed payload fails the same way again.
+export const shouldRetryQuery = (failureCount: number, error: Error) => {
+  return isAxiosError(error) && failureCount < MAX_QUERY_RETRIES;
+};
+
+focusManager.setEventListener(handleFocus => {
+  const subscription = AppState.addEventListener('change', status => {
+    handleFocus(status === 'active');
+  });
+
+  return () => {
+    subscription.remove();
+  };
+});
+
+onlineManager.setEventListener(setOnline => {
+  // `null` means NetInfo has not checked yet: queries are not paused for it.
+  return NetInfo.addEventListener(state => {
+    setOnline(state.isConnected !== false);
+  });
+});
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: shouldRetryQuery,
+    },
+  },
+});
+```
+
+- **Retry** : le défaut de TanStack (3 essais) relance aussi une 404 ou un reducer qui throw — l'erreur s'affiche alors ~7 s trop tard pour un résultat identique. `MAX_QUERY_RETRIES = 2`
+- **Premier plan** : les queries périmées (`staleTime` dépassé) se rafraîchissent au retour dans l'app
+- **Réseau** (`@react-native-community/netinfo`, module natif) : hors ligne, queries et mutations se mettent en pause au lieu d'échouer, et repartent au retour du réseau
+- Les mutations gardent le défaut (aucun retry) : rejouer une écriture n'est pas sûr par défaut
+
+Le provider se monte à la racine, **au-dessus** de l'`ErrorBoundary` pour que le cache survive à un « Réessayer » :
+
+```tsx
+<SafeAreaProvider>
+  <QueryClientProvider client={queryClient}>
+    <ErrorBoundary>
+      <NavigationContainer>…</NavigationContainer>
+    </ErrorBoundary>
+  </QueryClientProvider>
+</SafeAreaProvider>
+```
 
 ---
 
@@ -305,6 +416,7 @@ Pattern strict pour rester prévisible :
 
 - Clés de query/mutation centralisées dans `~api/constants/QueryKey` (enum `QUERY_KEY`)
 - Durées de cache centralisées dans `~api/constants/CacheTime` (`CACHE_TIME.HOUR_1`, `CACHE_TIME.HOUR_6`, `CACHE_TIME.INFINITY`…) — les deux appartiennent à la couche réseau, pas à `shared/constants/`
+- `QUERY_KEY` se crée avec le premier endpoint, pas en enum vide au bootstrap
 
 ---
 
@@ -412,18 +524,75 @@ if (itemError) {
 
 ### ErrorBoundary
 
-Un `ErrorBoundary` global au niveau racine (autour de `AppNavigator`) attrape les crashs React non capturés et :
+Un `ErrorBoundary` global (`~shared/ui/components/ErrorBoundary`) attrape les crashs de rendu non capturés, les envoie à Crashlytics et affiche un `ErrorState` plein écran avec un bouton « Réessayer ».
 
-- Log dans Crashlytics
-- Affiche un fallback `ErrorState` plein écran avec un bouton retry
+- **Autour du `NavigationContainer`**, pas de l'`AppNavigator` : à l'intérieur du container, « Réessayer » remonterait l'état de navigation — donc l'écran qui vient de planter. Autour, la navigation repart du splash
+- **Sous `SafeAreaProvider` et `QueryClientProvider`** : le fallback lit les safe areas et le theme, et le cache des queries survit au retry
+- **Une classe** : React n'a pas de hook pour attraper une erreur de rendu. C'est la seule exception aux composants fonctionnels `memo()`
+- Pas d'`ErrorBoundary` par écran : les erreurs de données passent par les hooks de query/mutation
 
 ```tsx
-<ErrorBoundary>
-  <AppNavigator />
-</ErrorBoundary>
+import { getCrashlytics, log, recordError } from '@react-native-firebase/crashlytics';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { translate } from '~i18n/translate';
+import ErrorState from './ErrorState';
+
+type Props = {
+  children: ReactNode;
+};
+
+type State = {
+  hasError: boolean;
+};
+
+// A class: React has no hook to catch render errors.
+class ErrorBoundary extends Component<Props, State> {
+  state: State = { hasError: false };
+
+  static getDerivedStateFromError(): State {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: unknown, info: ErrorInfo) {
+    const reason = error instanceof Error ? error : new Error(String(error));
+    const crashlytics = getCrashlytics();
+
+    console.error(`[Error] ErrorBoundary: ${reason.message}`);
+
+    if (info.componentStack) {
+      log(crashlytics, info.componentStack);
+    }
+
+    recordError(crashlytics, reason, '[Error] ErrorBoundary');
+  }
+
+  handleRetry = () => {
+    this.setState({ hasError: false });
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <ErrorState
+          title={translate('error.unexpected.title')}
+          message={translate('error.unexpected.message')}
+          onRetry={this.handleRetry}
+        />
+      );
+    }
+
+    return this.props.children;
+  }
+}
+
+export default ErrorBoundary;
 ```
 
-Pas besoin d'`ErrorBoundary` par écran — la majorité des erreurs sont déjà gérées via les hooks de query/mutation.
+`log` avant `recordError` : la pile des composants part en breadcrumb du rapport, là où la stack JS seule ne dit pas quel écran a planté.
+
+`ErrorState` (`~shared/ui/components/`) est un composant fonctionnel ordinaire : `SafeAreaView` de `react-native-safe-area-context` pour les marges système (pas de calcul `insets.left + …` à la main), fond via une entrée `background: { backgroundColor: colors.background }` du `createStyle(colors)` du theme, lue par `useTheme().style.background` (cf. [`theming.md`](./theming.md)) plutôt qu'un objet de style inline. Titre, message et bouton sont traduits. Le même composant sert à l'affichage d'une erreur de query (cf. ci-dessus).
+
+Test : un enfant qui throw au premier rendu, `console.error` neutralisé le temps du test (React logue l'erreur attrapée), puis vérifier le fallback, l'appel à `recordError` et le rendu de l'enfant après « Réessayer » (cf. [`testing.md`](./testing.md#composants--render)).
 
 ### Logs en dev uniquement
 

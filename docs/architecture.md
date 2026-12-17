@@ -23,7 +23,7 @@ Le détail et les exemples ci-dessous. Pour la table de décision « où mettre 
 
 ```
 app/
-├── api/          # Client HTTP (instance axios, intercepteurs, config)
+├── api/          # Client HTTP (instance axios, intercepteurs), QueryClient, constantes réseau
 ├── features/     # Modules métier (voir ci-dessous)
 ├── navigators/   # Config navigation
 ├── packs/        # Données de contenu transverses (packs de cartes par langue) + loader

@@ -6,6 +6,7 @@ Quoi tester, où, comment. Lancer avec `yarn test` (Jest, preset React Native).
 
 - Priorité aux **fonctions pures** : reducers et utils sont testés systématiquement
 - Hooks métier à logique non triviale : `renderHook` (`@testing-library/react-native`)
+- Testing Library ≥ 14 : `render`, `renderHook`, `fireEvent` et `act` sont **asynchrones**, toujours awaités
 - Pas de snapshots massifs de composants — un composant se vérifie par ses règles + l'app qui tourne
 - Test colocalisé : `xxx.test.ts` à côté du fichier testé
 - Un `it` = un comportement ; libellés en anglais, descriptifs (`it('maps null description to null')`)
@@ -81,3 +82,25 @@ it('decrements the timer each second', async () => {
 ```
 
 Si le hook dépend d'un provider (query client, context), créer un `wrapper` de test réutilisable dans `shared/utils/test/` .
+
+## Composants — `render`
+
+Même règle depuis la v14 : `render` et `fireEvent` retournent une promesse, à awaiter. Un `render` non awaité laisse `screen` vide, et la première requête lève `` `render` function has not been called ``.
+
+```tsx
+import { fireEvent, render, screen } from '@testing-library/react-native';
+
+it('renders its children again on retry', async () => {
+  await render(
+    <ErrorBoundary>
+      <Child />
+    </ErrorBoundary>,
+  );
+
+  await fireEvent.press(screen.getByText(translate('common.retry')));
+
+  expect(screen.getByText('Recovered')).toBeTruthy();
+});
+```
+
+Les textes se cherchent via `translate()` plutôt qu'en dur : le test suit la locale du mock (cf. [`new-project.md`](./new-project.md#jestsetupjs)) et survit à un changement de libellé.

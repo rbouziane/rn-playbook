@@ -107,7 +107,7 @@ Une seule passe, puis `cd ios && bundle exec pod install` (la version de CocoaPo
 | --- | --- | --- |
 | Navigation | `@react-navigation/native` `@react-navigation/native-stack` `react-native-screens` `react-native-safe-area-context` | [`navigation.md`](./navigation.md) |
 | Animations & gestes | `react-native-reanimated` `react-native-gesture-handler` | [`animations.md`](./animations.md) |
-| Data | `@tanstack/react-query` `axios` | [`data-fetching.md`](./data-fetching.md) |
+| Data | `@tanstack/react-query` `axios` `@react-native-community/netinfo` (pause hors ligne de TanStack) | [`data-fetching.md`](./data-fetching.md) |
 | Storage | `react-native-mmkv` `react-native-nitro-modules` (peer obligatoire de MMKV ≥ 4) `react-native-keychain` `react-native-get-random-values` (clé de chiffrement : Hermes n'a pas `crypto`) | [`storage.md`](./storage.md) |
 | Listes & UI | `@shopify/flash-list` (skeletons : primitives maison, sans paquet) | [`performance.md`](./performance.md), [`skeletons.md`](./skeletons.md) |
 | Assets | `react-native-svg` `@d11/react-native-fast-image` + `-D react-native-svg-transformer` `react-native-asset` | [`assets.md`](./assets.md) |
@@ -205,7 +205,7 @@ Les paquets seuls ne suffisent pas — sans les fichiers de config, l'app crashe
 
 ### `jest.setup.js`
 
-Mocker **une fois** les modules natifs (MMKV, keychain, crashlytics, reanimated, gesture-handler) et les déclarer dans `setupFiles` — jamais de mock natif recopié par fichier de test (cf. [`testing.md`](./testing.md#fixtures--mocks)).
+Mocker **une fois** les modules natifs (MMKV, keychain, crashlytics, reanimated, gesture-handler, safe area, localize, netinfo) et les déclarer dans `setupFiles` — jamais de mock natif recopié par fichier de test (cf. [`testing.md`](./testing.md#fixtures--mocks)).
 
 ```js
 // jest.config.js
@@ -265,6 +265,20 @@ jest.mock('@react-native-firebase/remote-config', () => {
   };
 });
 
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
+);
+
+// react-native-localize ships no mock: tests run in the default locale.
+jest.mock('react-native-localize', () => ({
+  findBestLanguageTag: jest.fn(() => ({ languageTag: 'fr', isRTL: false })),
+}));
+
+jest.mock('@react-native-community/netinfo', () =>
+  require('@react-native-community/netinfo/jest/netinfo-mock.js'),
+);
+
 // Les valeurs d'env sont compilées dans le binaire : les tests reçoivent une config dev fixe.
 jest.mock('react-native-config', () => {
   const config = { ENV_NAME: 'dev', API_URL: 'https://api.test' };
@@ -276,6 +290,9 @@ jest.mock('react-native-config', () => {
 - **MMKV** (≥ 4) n'a pas besoin de mock : il détecte Jest et sert une instance en mémoire. Mais `react-native-nitro-modules` appelle `TurboModuleRegistry.getEnforcing('NitroModules')` dès l'import, d'où le stub
 - **`react-native-config`** est mocké pour que `~shared/constants/Env` (qui `throw` sur une clé manquante) reste importable dans les tests. Garder les clés du mock alignées sur `.env.example`
 - **Remote Config** : `settings` et `defaultConfig` sont des setters espionnés, pour vérifier ce que le service assigne et dans quel ordre ; compléter avec les `getXxx` utilisés (cf. [`environment.md`](./environment.md#remote-config))
+- **Safe area** : le mock officiel fournit des insets fixes ; sans lui, tout composant qui lit les insets ou rend un `SafeAreaView` plante (`No safe area value available`)
+- **`react-native-localize`** (v3) ne livre plus de mock et lève `TurboModuleRegistry.getEnforcing(...): 'RNLocalize' could not be found` dès qu'un test importe `translate` — compléter le mock avec les fonctions qu'utilise `~i18n/translate`
+- **NetInfo** : mock officiel, importé par `~api/queryClient`
 - **Keychain** et **Crashlytics** n'ont pas de mock officiel : compléter les mocks avec les fonctions effectivement utilisées par l'app
 
 ### Android release
