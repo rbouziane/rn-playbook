@@ -590,7 +590,7 @@ export default ErrorBoundary;
 
 `log` avant `recordError` : la pile des composants part en breadcrumb du rapport, là où la stack JS seule ne dit pas quel écran a planté.
 
-`ErrorState` (`~shared/ui/components/`) est un composant fonctionnel ordinaire : `SafeAreaView` de `react-native-safe-area-context` pour les marges système (pas de calcul `insets.left + …` à la main), fond via une entrée `background: { backgroundColor: colors.background }` du `createStyle(colors)` du theme, lue par `useTheme().style.background` (cf. [`theming.md`](./theming.md)) plutôt qu'un objet de style inline. Titre, message et bouton sont traduits. Le même composant sert à l'affichage d'une erreur de query (cf. ci-dessus).
+`ErrorState` (`~shared/ui/components/`) est un composant fonctionnel ordinaire : `SafeAreaView` de `react-native-safe-area-context` pour les marges système (pas de calcul `insets.left + …` à la main), fond `colors.background` de `useTheme()`, titre, message et bouton traduits. Le même composant sert à l'affichage d'une erreur de query (cf. ci-dessus).
 
 Test : un enfant qui throw au premier rendu, `console.error` neutralisé le temps du test (React logue l'erreur attrapée), puis vérifier le fallback, l'appel à `recordError` et le rendu de l'enfant après « Réessayer » (cf. [`testing.md`](./testing.md#composants--render)).
 

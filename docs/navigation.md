@@ -259,7 +259,7 @@ Un écran modal se déclare dans la stack concernée avec `presentation` dans se
 
 ### Deep links
 
-Un lien profond ouvre l'app sur un écran : `monprojet://listing/42`. Trois morceaux : le scheme déclaré côté natif, la config `linking` de React Navigation, et le splash qui traite l'URL de lancement à froid (cf. [`splash.md`](./splash.md#lancement-par-un-lien-ou-une-notification)).
+Un lien profond ouvre l'app sur un écran : `monprojet://listing/42`. Trois morceaux : le scheme déclaré côté natif, la config `linking` de React Navigation, et la stack racine qui garde un lien arrivé pendant le splash (cf. [`splash.md`](./splash.md#lancement-par-un-lien-ou-une-notification)).
 
 **Un scheme par environnement.** Les trois apps s'installent côte à côte (cf. [`environment.md`](./environment.md)) : si elles déclarent le même scheme, l'OS en ouvre une au hasard. Chaque environnement a le sien : `monprojet-dev://`, `monprojet-preprod://`, `monprojet://`.
 
@@ -325,8 +325,6 @@ export const linking: LinkingOptions<AppNavigatorParamList> = {
     initialRouteName: STACK_NAME.TAB_NAVIGATOR,
     screens: {},
   },
-  // The splash opens the launch URL itself, so a cold start always shows it.
-  getInitialURL: () => null,
 };
 ```
 
@@ -346,11 +344,9 @@ export const navigationRef = createNavigationContainerRef<AppNavigatorParamList>
 
 **Universal links (iOS) / App Links (Android)** : un lien `https://` ouvre l'app si elle est installée, la page web sinon. Ils demandent un domaine, les associated domains (iOS), `android:autoVerify="true"` avec `<data android:scheme="https" android:host="…">`, et les fichiers de vérification servis par le domaine (`apple-app-site-association`, `assetlinks.json`). Le préfixe `https://…` s'ajoute alors à `prefixes`.
 
-**Tester** (rebuild natif après tout changement de scheme ou d'intent-filter) — app fermée, le splash doit s'afficher puis ouvrir l'écran visé, et app ouverte :
+**Tester** (rebuild natif après tout changement de scheme ou d'intent-filter) — app fermée (le splash s'affiche puis l'écran visé s'ouvre), pendant le splash, et app ouverte :
 
 ```sh
 xcrun simctl openurl booted "monprojet-dev://listing/42"
 adb shell am start -W -a android.intent.action.VIEW -d "monprojet-dev://listing/42" com.monprojet.dev
 ```
-
-Les tests unitaires de la résolution ne dépendent pas des chemins réels : ils mockent `~navigators/linking` avec une config de test (cf. [`splash.md`](./splash.md#test)).

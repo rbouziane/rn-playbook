@@ -10,11 +10,11 @@
 - **Pas de logo dans le natif** : un logo typographique ne se dessine pas fiablement dans un storyboard (fonts custom) ni dans un drawable, et un logo natif décalé d'un pixel de celui du JS se voit. Le logo vit dans le splash JS
 - **Pas de paquet de splash** (`react-native-bootsplash`…) : quand les fonds coïncident, la bascule natif → JS est déjà invisible
 - **Aucune barre visible** : le fond passe sous la barre d'état et sous la barre de navigation Android, sans bande derrière les boutons
-- Le splash est une **route** : `initialRouteName` de la stack racine, il part par un `CommonActions.reset` — on ne revient jamais dessus au back
-- **Le splash s'affiche à chaque lancement à froid**, lien profond ou notification compris : c'est lui qui lit l'intention de lancement et ouvre l'écran visé en partant
-- **Durée fixe et courte** (~1 s) ; il n'attend que ce qui conditionne le premier écran (session, intention de lancement, mise à jour forcée), jamais un fetch de contenu
+- Le splash est un **rendu conditionnel** de la stack racine : tant qu'il est visible, c'est le seul écran déclaré, puis les vrais écrans le remplacent. Aucun `reset`, et on ne revient jamais dessus au back
+- **Le splash s'affiche à chaque lancement à froid**, lien profond compris : la stack racine porte `UNSTABLE_routeNamesChangeBehavior="lastUnhandled"`, React Navigation garde le lien et l'ouvre quand les écrans remplacent le splash. Aucun code de deep link dans le splash
+- **Durée fixe et courte** (~1 s) ; il n'attend que ce qui conditionne le premier écran (session, mise à jour forcée), jamais un fetch de contenu
 - Animation : layout animations `entering` de reanimated, configs dans `features/init/constants/`
-- Logique (attente, choix de la destination) dans `useSplashScreenLogic`, jamais dans le screen ; le hook est testé
+- Logique (attente) dans `useSplashVisibility`, lu par la stack racine, jamais dans le screen ; le hook est testé
 
 ---
 
@@ -156,8 +156,8 @@ Toute modif native (storyboard, color set, ressources Android) demande un **rebu
 features/init/
 ├── constants/Splash.ts           # durée, configs entering
 ├── components/SplashLogo.tsx
-├── hooks/useSplashScreenLogic.ts
-├── hooks/useSplashScreenLogic.test.ts
+├── hooks/useSplashVisibility.ts
+├── hooks/useSplashVisibility.test.ts
 ├── screens/splash-screen.tsx
 └── index.ts
 ```
@@ -173,31 +173,27 @@ export const SPLASH_ENTERING = {
 ```
 
 ```ts
-// hooks/useSplashScreenLogic.ts
-export const useSplashScreenLogic = () => {
-  const navigation =
-    useNavigation<NativeStackNavigationProp<AppNavigatorParamList>>();
+// hooks/useSplashVisibility.ts
+export const useSplashVisibility = () => {
+  const [isSplashVisible, setIsSplashVisible] = useState(true);
 
   useEffect(() => {
     const timeout = setTimeout(() => {
-      navigation.dispatch(
-        CommonActions.reset({
-          index: 0,
-          routes: [{ name: STACK_NAME.TAB_NAVIGATOR }],
-        }),
-      );
+      setIsSplashVisible(false);
     }, SPLASH_DURATION_MS);
 
-    return () => clearTimeout(timeout);
-  }, [navigation]);
+    return () => {
+      clearTimeout(timeout);
+    };
+  }, []);
+
+  return { isSplashVisible };
 };
 ```
 
 ```tsx
 // screens/splash-screen.tsx
 const SplashScreen = memo(() => {
-  useSplashScreenLogic();
-
   return (
     <View style={styles.screen}>
       <SplashLogo />
@@ -215,24 +211,46 @@ const styles = StyleSheet.create({
 });
 ```
 
+`useSplashVisibility` s'exporte par l'`index.ts` de la feature : c'est la stack racine qui le lit. Avec un mode sombre, le fond du screen vient de `useTheme().colors.background` (cf. [`theming.md`](./theming.md)).
+
 Le logo est un composant de `features/init/components/`, chaque morceau dans un `Animated.View` avec son `entering`. Il porte un `accessibilityLabel` (nom de l'app) et `accessible` sur le conteneur, pour être lu d'un bloc.
 
 ### Route
 
 ```tsx
-<Stack.Navigator initialRouteName={SCREEN_NAME.SPLASH} screenOptions={…}>
-  <Stack.Screen name={SCREEN_NAME.SPLASH} component={SplashScreen} />
-  <Stack.Screen
-    name={STACK_NAME.TAB_NAVIGATOR}
-    component={TabNavigator}
-    options={fadeOptions}
-  />
-</Stack.Navigator>
+// navigators/AppNavigator.tsx
+const AppNavigator = memo(() => {
+  const { isSplashVisible } = useSplashVisibility();
+
+  return (
+    <Stack.Navigator
+      // A link opened during the splash targets a screen not declared yet: React Navigation
+      // keeps it and opens it once the screens below replace the splash.
+      UNSTABLE_routeNamesChangeBehavior="lastUnhandled"
+      screenOptions={…}
+    >
+      {isSplashVisible ? (
+        <Stack.Screen name={SCREEN_NAME.SPLASH} component={SplashScreen} />
+      ) : (
+        <>
+          <Stack.Screen
+            name={STACK_NAME.TAB_NAVIGATOR}
+            component={TabNavigator}
+            options={fadeOptions}
+          />
+          {/* modals, other root screens */}
+        </>
+      )}
+    </Stack.Navigator>
+  );
+});
 
 const fadeOptions = { animation: 'fade' } as const;
 ```
 
-Le `fade` sur la stack d'arrivée fait fondre le splash dans le premier écran au lieu d'un push latéral.
+- Quand le splash disparaît, la stack ouvre son **premier écran déclaré** — ou le lien gardé, s'il y en a un. Pas de `initialRouteName`, pas de `reset`
+- Le `fade` sur la stack d'arrivée fait fondre le splash dans le premier écran au lieu d'un push latéral
+- Le jour où le premier écran dépend d'une session, le même booléen choisit les groupes d'écrans (connecté / invité) : c'est le pattern d'authentification de React Navigation
 
 ### Quand partir
 
@@ -241,155 +259,72 @@ Le splash part quand **deux conditions** sont remplies : le minimum d'affichage 
 - **Minimum d'affichage** :
   - l'animation finit avant la durée minimale (cas courant : le logo apparaît puis reste) → **un timer** de la durée minimale
   - l'animation définit la fin (elle doit se voir jusqu'à sa dernière frame) → **le callback de fin** de la dernière animation, via `scheduleOnRN` (cf. [`animations.md`](./animations.md)), jamais un timer parallèle calé à la main
-- **Ce dont dépend le premier écran** (s'il y en a) : `Promise.all` avec le minimum d'affichage
-  - session / onboarding : lecture synchrone MMKV pour choisir la stack suivante (cf. [`storage.md`](./storage.md))
-  - intention de lancement : cf. section suivante
+- **Ce dont dépend le premier écran** (s'il y en a) : `Promise.all` avec le minimum d'affichage, dans `useSplashVisibility`
+  - session / onboarding : lecture synchrone MMKV pour choisir les écrans déclarés ensuite (cf. [`storage.md`](./storage.md))
   - mise à jour forcée : la même promesse que `initRemoteConfig()`, bornée par son timeout (cf. [`environment.md`](./environment.md#remote-config))
 
 **Reduced motion** : reanimated saute les animations et pose leur état final. Rien à faire si cet état est un écran de repos lisible (le logo affiché). S'il ne l'est pas (logo qui disparaît, explosion…), le hook lit `useReducedMotion()`, affiche une frame statique et part sur un timer.
 
 ### Lancement par un lien ou une notification
 
-Le splash s'affiche aussi quand l'app est ouverte à froid par un lien profond ou une notification. Le container de navigation démarre donc **toujours** sur le splash, et c'est le splash qui ouvre l'écran visé en partant.
+Le splash s'affiche aussi quand l'app est ouverte à froid par un lien profond. Rien dans le splash ne traite le lien : c'est React Navigation, grâce à `lastUnhandled` sur la stack racine.
 
-Le `linking` ne lit pas l'URL de lancement — `getInitialURL` renvoie `null` ; `subscribe` (par défaut) continue de traiter les liens reçus app ouverte. Config complète (scheme par environnement, chemins, typage) : [`navigation.md`](./navigation.md#deep-links).
+- Le `linking` garde son `getInitialURL` par défaut : le container lit l'URL de lancement et en déduit un état
+- Cet état vise des écrans **pas encore déclarés** (seul le splash l'est) : avec `lastUnhandled`, la stack le garde au lieu de le jeter
+- Un lien reçu **pendant** le splash produit une action `NAVIGATE` vers un écran absent : gardée de la même façon
+- Quand les écrans remplacent le splash, la stack ouvre l'état gardé ; sans lien, son premier écran
+- Un lien vers un modal garde les onglets dessous grâce à l'`initialRouteName` de la config `linking` (cf. [`navigation.md`](./navigation.md#deep-links))
 
 ```ts
 // navigators/linking.ts
 export const linking: LinkingOptions<AppNavigatorParamList> = {
   prefixes: [`${URL_SCHEME[ENV.name]}://`],
   config: { initialRouteName: STACK_NAME.TAB_NAVIGATOR, screens: {} },
-  // The splash opens the launch URL itself, so a cold start always shows it.
-  getInitialURL: () => null,
 };
 ```
 
-Le splash résout l'état de départ depuis l'URL de lancement, avec la même config que le `linking` :
+À ne pas refaire à la main : lire l'URL de lancement dans le splash puis `reset` vers un état calculé (`getStateFromPath`) duplique ce que fait le container et perd les liens reçus pendant le splash ; la rouvrir par `Linking.openURL` après le splash fait faire un aller-retour par l'OS pour la même perte.
 
-```ts
-// features/init/services/launchState.ts
-const toPath = (url: string) => {
-  const prefix = linking.prefixes.find(candidate => url.startsWith(candidate));
+`UNSTABLE_` : l'option est celle que documente React Navigation 7 pour les liens et le rendu conditionnel, mais son nom peut changer à une version majeure — un renommage d'une ligne.
 
-  return prefix === undefined ? null : url.slice(prefix.length);
-};
-
-export const resolveLaunchState = async () => {
-  const url = await Linking.getInitialURL();
-  const path = typeof url === 'string' ? toPath(url) : null;
-  const state =
-    path === null ? undefined : getStateFromPath(path, linking.config);
-
-  return state ?? { index: 0, routes: [{ name: STACK_NAME.TAB_NAVIGATOR }] };
-};
-```
-
-```ts
-// hooks/useSplashScreenLogic.ts
-const wait = (ms: number) =>
-  new Promise<void>(resolve => setTimeout(resolve, ms));
-
-useEffect(() => {
-  let isActive = true;
-
-  Promise.all([resolveLaunchState(), wait(SPLASH_DURATION_MS)]).then(
-    ([state]) => {
-      if (isActive) {
-        navigation.dispatch(CommonActions.reset(state));
-      }
-    },
-  );
-
-  return () => {
-    isActive = false;
-  };
-}, [navigation]);
-```
-
-Une notification qui ouvre l'app porte son lien dans ses `data` (`url`) : `resolveLaunchState` lit aussi la notification initiale (`getInitialNotification`) et la traite comme une URL. Un seul chemin pour les deux sources, testé comme le reste du hook.
+Une notification qui ouvre l'app porte son lien dans ses `data` (`url`) : elle passe par le même chemin en surchargeant `getInitialURL` (URL de lancement, sinon `url` de la notification initiale) et `subscribe` (liens + notifications ouvertes app lancée), comme le montre la section « Third-party integrations » de la page « Configuring links » de React Navigation.
 
 ### Test
 
-Le hook se teste avec des timers simulés et `useNavigation` mocké (cf. [`testing.md`](./testing.md#hooks--renderhook)) : il ne part pas avant la durée, part vers la bonne destination ensuite, et ne part plus une fois démonté.
+Le hook se teste avec des timers simulés (cf. [`testing.md`](./testing.md#hooks--renderhook)) : le splash reste visible avant la durée, disparaît ensuite.
 
 ```ts
-const mockDispatch = jest.fn();
-
-jest.mock('@react-navigation/native', () => ({
-  ...jest.requireActual('@react-navigation/native'),
-  useNavigation: () => ({ dispatch: mockDispatch }),
-}));
-
-describe('useSplashScreenLogic', () => {
+describe('useSplashVisibility', () => {
   beforeEach(() => {
     jest.useFakeTimers();
-    mockDispatch.mockClear();
   });
 
   afterEach(() => {
     jest.useRealTimers();
   });
 
-  it('stays on the splash until its duration has elapsed', async () => {
-    await renderHook(() => useSplashScreenLogic());
+  it('shows the splash until its duration has elapsed', async () => {
+    const { result } = await renderHook(() => useSplashVisibility());
 
     await act(() => {
       jest.advanceTimersByTime(SPLASH_DURATION_MS - 1);
     });
 
-    expect(mockDispatch).not.toHaveBeenCalled();
+    expect(result.current.isSplashVisible).toBe(true);
   });
 
-  it('resets the stack to the tab navigator once its duration has elapsed', async () => {
-    await renderHook(() => useSplashScreenLogic());
+  it('hides the splash once its duration has elapsed', async () => {
+    const { result } = await renderHook(() => useSplashVisibility());
 
     await act(() => {
       jest.advanceTimersByTime(SPLASH_DURATION_MS);
     });
 
-    expect(mockDispatch).toHaveBeenCalledWith(
-      CommonActions.reset({
-        index: 0,
-        routes: [{ name: STACK_NAME.TAB_NAVIGATOR }],
-      }),
-    );
-  });
-
-  it('does not leave once unmounted', async () => {
-    const { unmount } = await renderHook(() => useSplashScreenLogic());
-
-    await act(() => {
-      unmount();
-    });
-    await act(() => {
-      jest.advanceTimersByTime(SPLASH_DURATION_MS);
-    });
-
-    expect(mockDispatch).not.toHaveBeenCalled();
+    expect(result.current.isSplashVisible).toBe(false);
   });
 });
 ```
 
-Avec une intention de lancement, l'attente du minimum se fait dans une promesse : avancer les timers dans un `act` asynchrone (`await act(async () => { jest.advanceTimersByTime(…) })`) pour que le `Promise.all` se résolve avant l'assertion.
+Avec une attente en promesse (session, mise à jour forcée), avancer les timers dans un `act` asynchrone (`await act(async () => { jest.advanceTimersByTime(…) })`) pour que le `Promise.all` se résolve avant l'assertion.
 
-`resolveLaunchState` se teste à part, `Linking.getInitialURL` mocké, avec une config `linking` **de test** : les chemins réels sont un contrat public qui démarre vide (cf. [`navigation.md`](./navigation.md#deep-links)), le test vérifie le mécanisme sans en dépendre. Cas : pas d'URL → stack par défaut ; chemin d'onglet → état imbriqué ; écran modal → onglets en dessous ; chemin inconnu → stack par défaut ; scheme d'un autre environnement → stack par défaut.
-
-```ts
-jest.mock('~navigators/linking', () => {
-  const screen = jest.requireActual('~navigators/constants/Screen');
-
-  return {
-    linking: {
-      prefixes: ['monprojet-dev://'],
-      config: {
-        initialRouteName: screen.STACK_NAME.TAB_NAVIGATOR,
-        screens: { [screen.SCREEN_NAME.SCAN]: 'scan' },
-      },
-    },
-  };
-});
-
-const launchWith = (url: string | null) => {
-  jest.spyOn(Linking, 'getInitialURL').mockResolvedValue(url);
-};
-```
+Le lien gardé pendant le splash est le comportement de React Navigation : pas de test unitaire, une vérification sur appareil (cf. [`navigation.md`](./navigation.md#deep-links), « Tester »).
