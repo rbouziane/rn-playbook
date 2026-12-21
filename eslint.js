@@ -95,7 +95,7 @@ module.exports = {
             name: 'react-native-reanimated',
             importNames: ['useAnimatedKeyboard'],
             message:
-              'useAnimatedKeyboard est déprécié — useReanimatedKeyboardAnimation de react-native-keyboard-controller (docs/forms.md).',
+              'useAnimatedKeyboard est déprécié — composants de react-native-keyboard-controller : KeyboardAwareScrollView, KeyboardStickyView (docs/forms.md).',
           },
           {
             name: '@react-native-async-storage/async-storage',
