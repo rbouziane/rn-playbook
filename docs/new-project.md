@@ -112,7 +112,7 @@ Une seule passe, puis `cd ios && bundle exec pod install` (la version de CocoaPo
 | Listes & UI | `@shopify/flash-list` (skeletons : primitives maison, sans paquet) | [`performance.md`](./performance.md), [`skeletons.md`](./skeletons.md) |
 | Assets | `react-native-svg` `@d11/react-native-fast-image` + `-D react-native-svg-transformer` `react-native-asset` | [`assets.md`](./assets.md) |
 | i18n | `i18n-js` + `react-native-localize` (locale device) | [`i18n.md`](./i18n.md) |
-| Formulaires | `react-hook-form` (dès ~3 champs interdépendants) | [`forms.md`](./forms.md) |
+| Formulaires | `react-hook-form` (dès ~3 champs interdépendants) `react-native-keyboard-controller` (évitement clavier) | [`forms.md`](./forms.md) |
 | Crash reporting | `@react-native-firebase/app` `@react-native-firebase/crashlytics` | [`data-fetching.md`](./data-fetching.md#gestion-derreur) |
 | Environnements | `react-native-config` | [`environment.md`](./environment.md) |
 | Build | `-D babel-plugin-react-compiler` `babel-plugin-transform-remove-console` `babel-plugin-module-resolver` | [`build-release.md`](./build-release.md) |

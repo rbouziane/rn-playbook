@@ -92,6 +92,12 @@ module.exports = {
               'ScrollView -> react-native-gesture-handler (docs/performance.md). Animated -> react-native-reanimated (docs/animations.md).',
           },
           {
+            name: 'react-native-reanimated',
+            importNames: ['useAnimatedKeyboard'],
+            message:
+              'useAnimatedKeyboard est déprécié — useReanimatedKeyboardAnimation de react-native-keyboard-controller (docs/forms.md).',
+          },
+          {
             name: '@react-native-async-storage/async-storage',
             message:
               'AsyncStorage interdit — MMKV via getMMKV() (docs/storage.md).',
