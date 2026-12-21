@@ -30,6 +30,7 @@ import { ScrollView } from 'react-native-gesture-handler';
 
 - Les **screens n'importent jamais de ScrollView** directement : ils composent les layouts partagés (`shared/layout/`), qui portent le choix du composant
 - Exception tolérée : le `ScrollView` de `react-native` **dans un layout partagé** dont le contenu héberge des gestes Pan de gesture-handler (ex : drag-to-reorder capturé par le scroll de gesture-handler), avec un `eslint-disable-next-line no-restricted-imports -- <raison>`. Avant d'y recourir, essayer `simultaneousWithExternalGesture` sur le geste imbriqué
+- Exception tolérée : le `ScrollView` de `react-native` **dans le layout partagé d'écran qui héberge des champs de saisie**. Avec celui de gesture-handler, la règle de `keyboardShouldPersistTaps` ne voit pas le défilement : relâcher le doigt après un scroll retire le focus du champ et ferme le clavier (constaté sur iOS). Même `eslint-disable-next-line no-restricted-imports -- <raison>`
 
 ### Rangées horizontales
 

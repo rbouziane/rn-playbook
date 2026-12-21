@@ -65,7 +65,7 @@ export const useLoginScreenLogic = () => {
 - Évitement clavier : `react-native-keyboard-controller`, `KeyboardProvider` à la racine de l'app. Jamais `useAnimatedKeyboard` de reanimated (déprécié en reanimated 4 au profit de cette lib, bloqué par le lint)
 - Hauteur animée du clavier : `useReanimatedKeyboardAnimation()` — `height` est **négative** (pensée pour un `translateY`), à inverser pour un `height` ou un `padding`
 - Écran pleine hauteur (contenu en `flexGrow: 1`, pied poussé en bas) : réduire le cadre du scroll avec un espaceur de la hauteur du clavier sous le `ScrollView`. Les insets clavier d'iOS (`automaticallyAdjustKeyboardInsets`) laissent le cadre à la hauteur de l'écran : le pied reste en bas, sous un grand vide
-- Contenu scrollable + champs : `keyboardShouldPersistTaps="handled"` sur le scroll (sinon le premier tap ferme juste le clavier)
+- Contenu scrollable + champs : `keyboardShouldPersistTaps="handled"` sur le scroll (sinon le premier tap ferme juste le clavier), et le `ScrollView` de `react-native`, pas celui de gesture-handler (sinon le clavier se ferme au relâcher d'un scroll — cf. [`performance.md`](./performance.md#scrollview))
 - Fermer le clavier à la soumission (`Keyboard.dismiss()`) avant navigation ou toast
 
 ## Formulaires riches
