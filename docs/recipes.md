@@ -53,7 +53,7 @@ Bootstrap d'un projet neuf (init CLI, socle, configs) → [`new-project.md`](./n
 3. Structure : imports → `type Props` → composant `memo()` → `StyleSheet.create()` → `export default`
 4. Props non déstructurées, sans valeur par défaut, ordre données → état → callbacks
 5. Theming via `theme.xxx` (ou `useTheme()` si couleurs dynamiques — jamais les deux)
-6. Strings via `translate()` ; si chargement asynchrone visible → cf. [`loading.md`](./loading.md) (skeleton à côté du composant, cf. [`skeletons.md`](./skeletons.md))
+6. Strings via `translate()` ; si chargement asynchrone visible → cf. [`loading.md`](./loading.md) (skeleton dans `components/skeletons/`, cf. [`skeletons.md`](./skeletons.md))
 7. > ~100 lignes → découper (sous-composants, hook)
 8. → [`definition-of-done.md`](./definition-of-done.md)
 

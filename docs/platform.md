@@ -8,6 +8,7 @@ Tout ce qui touche à l'OS : zones sûres, barres système, différences iOS/And
 - Insets via `useSafeAreaInsets()` appliqués en **padding ciblé** — pas de `SafeAreaView` englobant par défaut
 - Style de la barre d'état via l'option `statusBarStyle` de native-stack, posée sur **chaque** stack depuis le theme — jamais le composant `StatusBar` de RN
 - Android : pas de voile système derrière les 3 boutons (`enforceNavigationBarContrast=false`) — la barre d'onglets passe dessous, les autres écrans posent un voile maison de la couleur exacte du voile natif
+- **Chaque plateforme suit ses propres normes** : Material 3 sur Android, Liquid Glass (Human Interface Guidelines) sur iOS. Un rendu qui diffère d'une plateforme à l'autre n'est pas un défaut à corriger
 - Différences de plateforme : `Platform.select({ ios, android })` inline pour une valeur, fichier `.ios.tsx`/`.android.tsx` pour un comportement
 - Toute demande de permission passe par un hook dédié qui gère les 3 états : non demandée / accordée / refusée (avec chemin vers les réglages)
 - Tout élément interactif : `accessibilityLabel` traduit + zone de touche ≥ 44pt
@@ -160,6 +161,15 @@ export default NavigationBarScrim;
 Le layout d'écran standard le rend par défaut et l'écarte sur les écrans d'onglet (prop du type `isTabScreen`), qui ajoutent aussi `insets.bottom` en fin de scroll sur Android quand il n'y a pas de barre d'onglets.
 
 ## Différences iOS / Android
+
+### Normes de chaque plateforme
+
+L'app suit **au maximum** les normes de chaque OS : **Material 3** sur Android, **Liquid Glass** (Human Interface Guidelines) sur iOS. Un utilisateur Android attend un dialogue Material, un utilisateur iPhone une feuille d'actions : copier l'un sur l'autre donne une app étrangère aux deux. Le rendu diffère donc d'une plateforme à l'autre, et c'est voulu.
+
+- Composant système d'abord : dialogue, feuille d'actions, menu, sélecteur de date, barre d'onglets et en-têtes natifs plutôt qu'une copie en JS dessinée pareil partout
+- Quand React Native n'expose pas le composant natif (ex. un dialogue Material à choix unique, que `Alert` ne sait pas faire), un petit TurboModule dans `shared/native/` l'ouvre, plutôt qu'un équivalent JS
+- Le thème natif Android hérite de `Theme.Material3.DayNight` et reçoit les couleurs du theme, pour que les composants système (dialogues, `Alert`) portent la marque
+- La marque (couleurs, typo, ton) reste commune ; ce sont la forme et le comportement des composants qui suivent la plateforme
 
 | Besoin                                  | Solution                                   |
 | --------------------------------------- | ------------------------------------------ |

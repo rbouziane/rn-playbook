@@ -104,7 +104,8 @@ features/my-feature/
 └── components/
     ├── shared/       # Primitives partagées entre écrans (Row, Section, Header…)
     ├── screen-a/     # Composants propres à l'écran A
-    └── screen-b/     # Composants propres à l'écran B
+    ├── screen-b/     # Composants propres à l'écran B
+    └── skeletons/    # Skeletons de la feature, préfixe Skeleton (cf. skeletons.md)
 ```
 
 **Exemple concret — feature `settings` :**

@@ -5,9 +5,9 @@ Comment écrire un skeleton de chargement : où le placer, avec quelles dimensio
 ## Règles en bref
 
 - Préfixe `Skeleton` sur le fichier et le composant
-- Skeleton métier à côté du composant qu'il mime ; primitives dans le module `shared/skeleton/`
+- Skeleton métier dans `features/X/components/skeletons/` ; primitives dans le module `shared/skeleton/`
 - Un skeleton métier compose les primitives maison `SkeletonBox`, `SkeletonText`, `SkeletonCircle` dans des `View` ordinaires. Pas de `react-native-skeleton-placeholder`
-- `width` / `height` explicites, jamais `flex: 1` seul
+- `width` / `height` explicites, jamais `flex: 1` seul ; en nombre dans un bloc centré, où un pourcentage donne un os invisible
 - Barre de texte : `SkeletonText` avec la variante typo du texte mimé, qui calcule hauteur et marges
 - Ne mime que ce que la donnée attend, pas ce qui reste affiché pendant le chargement (footer fixe, en-tête statique)
 - Couleurs via les tokens `skeletonBase` / `skeletonHighlight` du theme
@@ -19,19 +19,20 @@ Comment écrire un skeleton de chargement : où le placer, avec quelles dimensio
 
 Même règle que pour les composants (cf. [`architecture.md`](./architecture.md#règles-de-placement)) : le critère est l'**appartenance au domaine métier**.
 
-- **Skeleton métier** (mirror d'un composant de feature) → vit **à côté de son composant** dans la feature
+- **Skeleton métier** (mirror d'un composant de feature) → sous-dossier **`components/skeletons/`** de la feature, même quand `components/` est subdivisé par écran
   - `features/item/components/ItemCard.tsx`
-  - `features/item/components/SkeletonItemCard.tsx`
+  - `features/item/components/skeletons/SkeletonItemCard.tsx`
 - **Primitives** → module transverse `shared/skeleton/` (cf. [`architecture.md`](./architecture.md#module-transverse-dans-shared)) : composants, horloge, constantes et calcul des lignes ne servent qu'aux skeletons et vivent ensemble
   - `shared/skeleton/components/SkeletonBox.tsx`, `SkeletonText.tsx`, `SkeletonCircle.tsx`
   - `shared/skeleton/hooks/useSkeletonShimmer.ts`, `shared/skeleton/constants/Skeleton.ts`, `shared/skeleton/utils/skeleton.ts`
 
-Avantage : un skeleton de feature reste collé à son composant. Si on modifie la card, on voit tout de suite le skeleton juste à côté.
+Avantage : les skeletons d'une feature se retrouvent d'un coup d'œil sans encombrer `components/`, et restent dans la feature qu'ils miment. Un skeleton métier ne va jamais dans `shared/skeleton/`, réservé aux primitives.
 
 ## Règles
 
 - Préfixe **`Skeleton`** sur le fichier et le composant
 - **Dimensions explicites** sur chaque os (`width` / `height`, nombre ou pourcentage), jamais `flex: 1` seul
+- **Pourcentage dans un bloc centré** : un `width` en pourcentage se calcule sur la largeur du parent. Si ce parent prend la largeur de son contenu (enfant d'un conteneur `alignItems: 'center'`, ou la `View` qui enveloppe les lignes de `SkeletonText`), la largeur dépend du pourcentage qui dépend d'elle : l'os fait 0 et disparaît, sans erreur. Dans un bloc centré (profil, état vide), largeurs en nombre
 - **Barre de texte** : `<SkeletonText variant="body" width="70%" />`. Elle a la hauteur de la police et une marge verticale de `(lineHeight - fontSize) / 2`. Une barre de la hauteur de ligne pleine colle à la ligne suivante, alors que le vrai texte laisse de l'air sous ses lettres ; la ligne garde ainsi sa hauteur réelle. Seules les variantes typo qui ont un `lineHeight` sont acceptées (vérifié au typage)
 - **Paragraphe** : `lines={3} lastLineWidth="40%"`, la dernière ligne d'un paragraphe remplit rarement la largeur
 - **Ne mime que la zone qui attend la donnée** : un élément rendu pendant le chargement (CTA dans un footer fixe, en-tête statique) n'a pas de double dans le skeleton, sinon il apparaît deux fois

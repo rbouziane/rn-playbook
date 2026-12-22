@@ -99,7 +99,7 @@ Le thème de l'app se scinde en `BaseAppTheme` (tout le thème, plus le fond de 
 
 ```xml
 <!-- values/styles.xml -->
-<style name="BaseAppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+<style name="BaseAppTheme" parent="Theme.Material3.DayNight.NoActionBar">
     <item name="android:windowBackground">@color/launch_background</item>
     …
 </style>
