@@ -9,6 +9,8 @@ Tout ce qui touche à l'OS : zones sûres, barres système, différences iOS/And
 - Style de la barre d'état via l'option `statusBarStyle` de native-stack, posée sur **chaque** stack depuis le theme — jamais le composant `StatusBar` de RN
 - Android : pas de voile système derrière les 3 boutons (`enforceNavigationBarContrast=false`) — la barre d'onglets passe dessous, les autres écrans posent un voile maison de la couleur exacte du voile natif
 - **Chaque plateforme suit ses propres normes** : Material 3 sur Android, Liquid Glass (Human Interface Guidelines) sur iOS. Un rendu qui diffère d'une plateforme à l'autre n'est pas un défaut à corriger
+- **Le vrai composant de la plateforme avant une copie** : UIKit sur iOS, la librairie Material de Google sur Android ; on ne redessine que ce qui n'existe pas en natif
+- **Liquid Glass seulement sur ce qui flotte** au-dessus du contenu (retour, fermeture, actions), jamais sur le contenu ni sur un toast ; aucun verre sur Android
 - Différences de plateforme : `Platform.select({ ios, android })` inline pour une valeur, fichier `.ios.tsx`/`.android.tsx` pour un comportement
 - Toute demande de permission passe par un hook dédié qui gère les 3 états : non demandée / accordée / refusée (avec chemin vers les réglages)
 - Tout élément interactif : `accessibilityLabel` traduit + zone de touche ≥ 44pt
@@ -169,6 +171,10 @@ L'app suit **au maximum** les normes de chaque OS : **Material 3** sur Android, 
 - Composant système d'abord : dialogue, feuille d'actions, menu, sélecteur de date, barre d'onglets et en-têtes natifs plutôt qu'une copie en JS dessinée pareil partout
 - Quand React Native n'expose pas le composant natif (ex. un dialogue Material à choix unique, que `Alert` ne sait pas faire), un petit TurboModule dans `shared/native/` l'ouvre, plutôt qu'un équivalent JS
 - Le thème natif Android hérite de `Theme.Material3.DayNight` et reçoit les couleurs du theme, pour que les composants système (dialogues, `Alert`) portent la marque
+- **Sur Android, Material 3 ou rien** : un composant natif à l'ancien style (AppCompat, Holo : en-tête sarcelle, boutons « CANCEL / OK » en capitales, `PopupMenu` gris carré) est refusé, même s'il est « natif ». Dans l'ordre :
+  1. la variante Material 3 de la librairie React Native quand elle existe (`@react-native-community/datetimepicker` : `design="material"`)
+  2. le composant de Google (`com.google.android.material`), branché par une vue native de l'app (cf. [Brancher un composant Material](#brancher-un-composant-material))
+  3. en dernier recours, un dessin aux mesures de m3.material.io, comme le menu déroulant : le `PopupMenu` d'Android garde l'ancien style
 - La marque (couleurs, typo, ton) reste commune ; ce sont la forme et le comportement des composants qui suivent la plateforme
 
 | Besoin                                  | Solution                                   |
@@ -177,7 +183,57 @@ L'app suit **au maximum** les normes de chaque OS : **Material 3** sur Android, 
 | Un comportement qui diffère             | Fichiers `MyComponent.ios.tsx` / `MyComponent.android.tsx` |
 | Une API absente d'une plateforme        | Guard explicite `if (Platform.OS === 'ios')` avec accolades |
 
+| Élément | iOS | Android |
+| --- | --- | --- |
+| Bouton retour | Chevron, rond de 44 en Liquid Glass | Flèche (`arrow_back`) de 24, rond uni de 40, sans ombre |
+| Fermeture d'une feuille | Croix, rond de 44 en Liquid Glass | Croix, rond uni, sans ombre |
+| Interrupteur | `Switch` de React Native (UIKit) | `MaterialSwitch` |
+| Choix entre 2 à 4 vues | `UISegmentedControl` | `MaterialButtonToggleGroup`, choix coché |
+| Case à cocher, choix unique | Dessin de l'app | `MaterialCheckBox`, `MaterialRadioButton` |
+| Menu déroulant | `UIMenu` | Dessin Material 3 |
+| Calendrier, alerte | UIKit | Material 3, aux couleurs du thème natif |
+
+Restent à la marque, identiques partout : recherche, filtres, boutons + / −, bouton principal, cartes, toast.
+
 Ne jamais laisser un `Platform.OS === ...` enfoui profondément dans une logique métier : l'extraire dans une constante nommée ou un util.
+
+### Liquid Glass (iOS 26)
+
+Le verre est la matière des contrôles qui **flottent** : il laisse deviner ce qui défile dessous. Posé sur le contenu (carte, champ, puce de filtre), il brouille la hiérarchie ; sous un toast, il rend le texte moins lisible — le toast garde un fond presque opaque.
+
+- `@callstack/liquid-glass`, isolé dans `NativeGlass.ios.tsx` ; `NativeGlass.tsx` rend `null` ailleurs et exporte `HAS_NATIVE_GLASS = false`
+- Un seul `GlassButton` partagé (retour, fermeture, actions flottantes), pas un verre par écran
+- `interactive`, et le verre **enveloppe** le `Pressable` : posé en fond derrière lui, il ne réagit pas au doigt
+- `colorScheme` toujours explicite (`light`, ou `dark` sur un écran sombre) : sinon le verre suit le thème du téléphone, pas celui de l'app
+- Pas d'ombre ajoutée : le verre porte la sienne
+- Avant iOS 26 et sur Android, un fond uni prévu pour chaque bouton (`plainStyle`)
+
+```tsx
+<LiquidGlassView interactive colorScheme="light" style={styles.round}>
+  <Pressable accessibilityRole="button" accessibilityLabel={translate('common.back')} style={styles.fill} onPress={onPress}>
+    <ChevronBackIcon />
+  </Pressable>
+</LiquidGlassView>
+```
+
+Barre d'onglets : iOS 26 ignore la couleur des icônes inactives et les dessine en noir. Pour distinguer l'onglet actif, deux PNG par onglet, couleurs comprises, avec `tinted: false` sur les **deux** (des types différents font planter react-native-screens).
+
+### Brancher un composant Material
+
+Une vue Fabric dans l'app, sans librairie de plus : la spec dans `app/specs/XxxNativeComponent.ts` (`codegenNativeComponent`, `excludedPlatforms: ['iOS']`), `"type": "all"` dans le `codegenConfig`, un `SimpleViewManager` Kotlin, et `Xxx.android.tsx` qui garde les props de la version iOS.
+
+- **L'app décide, la vue demande** : un appui émet un événement sans changer l'état ; la vue change quand la prop revient. Si elle change d'elle-même, une réponse en retard annule l'appui suivant
+- **La mise en page est à refaire à la main** : React Native ignore `requestLayout()` d'une vue native. Après un changement qui déplace le contenu (une coche qui apparaît), appeler `measure` puis `layout` **tout de suite** ; dans un `post`, une image s'affiche mal placée
+- **Couleurs passées depuis le theme** en props, pas lues dans le thème Android. Si l'app n'a pas de mode sombre, envelopper le contexte dans `Theme_Material3_Light` : sinon la vue s'assombrit avec le téléphone
+- Case et rond de choix : la vue montre l'état, c'est la **ligne** qui prend l'appui et porte l'accessibilité
+- Tester l'**appui**, lentement puis vite, pas seulement le rendu. Toute modification native demande de reconstruire l'app, un rechargement ne suffit pas
+
+```kotlin
+// A tap only asks: the app answers with the state to show.
+override fun toggle() {
+  onChange?.invoke(!isChecked)
+}
+```
 
 ## Permissions
 
