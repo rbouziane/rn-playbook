@@ -10,7 +10,7 @@ Tout ce qui touche à l'OS : zones sûres, barres système, différences iOS/And
 - Android : pas de voile système derrière les 3 boutons (`enforceNavigationBarContrast=false`) — la barre d'onglets passe dessous, les autres écrans posent un voile maison de la couleur exacte du voile natif
 - **Chaque plateforme suit ses propres normes** : Material 3 sur Android, Liquid Glass (Human Interface Guidelines) sur iOS. Un rendu qui diffère d'une plateforme à l'autre n'est pas un défaut à corriger
 - **Le vrai composant de la plateforme avant une copie** : UIKit sur iOS, la librairie Material de Google sur Android ; on ne redessine que ce qui n'existe pas en natif
-- **Liquid Glass seulement sur ce qui flotte** au-dessus du contenu (retour, fermeture, actions), jamais sur le contenu ni sur un toast ; aucun verre sur Android
+- **Liquid Glass seulement sur ce qui flotte** au-dessus du contenu (retour, fermeture, actions) et sur les boutons, jamais sur le contenu ni sur un toast ; aucun verre sur Android
 - Différences de plateforme : `Platform.select({ ios, android })` inline pour une valeur, fichier `.ios.tsx`/`.android.tsx` pour un comportement
 - Toute demande de permission passe par un hook dédié qui gère les 3 états : non demandée / accordée / refusée (avec chemin vers les réglages)
 - Tout élément interactif : `accessibilityLabel` traduit + zone de touche ≥ 44pt
@@ -185,6 +185,7 @@ L'app suit **au maximum** les normes de chaque OS : **Material 3** sur Android, 
 
 | Élément | iOS | Android |
 | --- | --- | --- |
+| Bouton (principal, secondaire) | `UIButton`, configuration Liquid Glass sur iOS 26 | `MaterialButton` |
 | Bouton retour | Chevron, rond de 44 en Liquid Glass | Flèche (`arrow_back`) de 24, rond uni de 40, sans ombre |
 | Fermeture d'une feuille | Croix, rond de 44 en Liquid Glass | Croix, rond uni, sans ombre |
 | Interrupteur | `Switch` de React Native (UIKit) | `MaterialSwitch` |
@@ -193,7 +194,7 @@ L'app suit **au maximum** les normes de chaque OS : **Material 3** sur Android, 
 | Menu déroulant | `UIMenu` | Dessin Material 3 |
 | Calendrier, alerte | UIKit | Material 3, aux couleurs du thème natif |
 
-Restent à la marque, identiques partout : recherche, filtres, boutons + / −, bouton principal, cartes, toast.
+Restent à la marque, identiques partout : recherche, filtres, boutons + / −, cartes, toast. Le bouton principal garde les couleurs de la marque, mais c'est celui de la plateforme.
 
 Ne jamais laisser un `Platform.OS === ...` enfoui profondément dans une logique métier : l'extraire dans une constante nommée ou un util.
 
@@ -201,6 +202,7 @@ Ne jamais laisser un `Platform.OS === ...` enfoui profondément dans une logique
 
 Le verre est la matière des contrôles qui **flottent** : il laisse deviner ce qui défile dessous. Posé sur le contenu (carte, champ, puce de filtre), il brouille la hiérarchie ; sous un toast, il rend le texte moins lisible — le toast garde un fond presque opaque.
 
+- Seule exception, les boutons : `UIButton` porte le verre du système (`prominentGlassButtonConfiguration`, `glassButtonConfiguration`), même dans un formulaire
 - `@callstack/liquid-glass`, isolé dans `NativeGlass.ios.tsx` ; `NativeGlass.tsx` rend `null` ailleurs et exporte `HAS_NATIVE_GLASS = false`
 - Un seul `GlassButton` partagé (retour, fermeture, actions flottantes), pas un verre par écran
 - `interactive`, et le verre **enveloppe** le `Pressable` : posé en fond derrière lui, il ne réagit pas au doigt
@@ -220,7 +222,7 @@ Barre d'onglets : iOS 26 ignore la couleur des icônes inactives et les dessine 
 
 ### Brancher un composant Material
 
-Une vue Fabric dans l'app, sans librairie de plus : la spec dans `app/specs/XxxNativeComponent.ts` (`codegenNativeComponent`, `excludedPlatforms: ['iOS']`), `"type": "all"` dans le `codegenConfig`, un `SimpleViewManager` Kotlin, et `Xxx.android.tsx` qui garde les props de la version iOS.
+Une vue Fabric dans l'app, sans librairie de plus : la spec dans `shared/native/XxxNativeComponent.ts` (`codegenNativeComponent`, `excludedPlatforms: ['iOS']`), `"type": "all"` dans le `codegenConfig`, un `SimpleViewManager` Kotlin, et `Xxx.android.tsx` qui garde les props de la version iOS.
 
 - **L'app décide, la vue demande** : un appui émet un événement sans changer l'état ; la vue change quand la prop revient. Si elle change d'elle-même, une réponse en retard annule l'appui suivant
 - **La mise en page est à refaire à la main** : React Native ignore `requestLayout()` d'une vue native. Après un changement qui déplace le contenu (une coche qui apparaît), appeler `measure` puis `layout` **tout de suite** ; dans un `post`, une image s'affiche mal placée
