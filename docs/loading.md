@@ -35,6 +35,7 @@ Pas de skeleton pour un élément incertain : un skeleton promet un contenu, **e
 - **Refetch avec des données en cache** (pull-to-refresh, invalidation) : les données restent affichées, pas de retour au skeleton
 - **Variante d'écran inconnue** (contenu ou état vide selon la donnée) : skeleton de la zone commune, puis la variante — pas un spinner seul
 - **Apparition d'un élément incertain** : s'il s'insère au-dessus d'autre contenu, animer l'opacité **et** la hauteur, sinon tout ce qui suit saute d'un coup. `entering={FadeIn}` seul ne convient qu'à un élément sans contenu après lui dans le flux (cf. [`animations.md`](./animations.md#entering--exiting)). Une seule primitive partagée dans `shared/` (ex. `AnimatedCollapse`) anime opacité **et** hauteur mesurée, réutilisée partout plutôt que réécrite par écran. Un simple fondu, même avec un léger glissement, ne compte pas : il fait sauter ce qui suit
+- **Mesurer le contenu replié hors du flux** : dans un conteneur à `height: 0`, Yoga donne aussi 0 de haut à un contenu en flux normal. `onLayout` ne renvoie alors aucune hauteur, et l'élément surgit d'un coup à la fin de l'animation, ou n'apparaît jamais. Le contenu mesuré est en `position: 'absolute'` (`left: 0`, `right: 0`), le conteneur en `overflow: 'hidden'` prend `hauteur mesurée × progression`, et l'animation démarre une fois la hauteur connue
 
 ## Pattern
 
