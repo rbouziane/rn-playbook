@@ -93,6 +93,8 @@ Format : `<emoji> [Scope] Message` — une ligne impérative en anglais, majuscu
 
 **Une seule ligne, pas de corps de commit.** Une description n'est ajoutée que dans un cas vraiment spécial (décision non évidente qui doit survivre à l'historique, breaking change, workaround d'un bug externe). Si le commit semble avoir besoin d'une explication, c'est souvent qu'il est mal découpé.
 
+**Aucune signature d'outil** : jamais de trailer `Co-Authored-By: Claude …` ni de mention « Generated with… », même si l'assistant l'ajoute par défaut.
+
 ### Emoji — un par type de commit
 
 | Emoji | Type |

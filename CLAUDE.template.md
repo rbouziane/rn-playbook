@@ -27,7 +27,7 @@ Pour explorer le code du projet (localiser une fonction/classe/route, comprendre
 Convention complète : `node_modules/rn-playbook/docs/git-workflow.md`. L'essentiel :
 
 - **Jamais de commit direct sur `main`** ; travail sur `feature/<description>` depuis `develop`
-- Message : `<emoji> [Scope] Message` — anglais, impératif, **une seule ligne, pas de corps de commit**
+- Message : `<emoji> [Scope] Message` — anglais, impératif, **une seule ligne, pas de corps de commit, jamais de `Co-Authored-By`**
   - Emojis : ✨ feat · 🐛 fix · ♻️ refactor · 🎨 UI · ⚡ perf · 📝 docs · ✅ tests · 🔧 config · ⬆️ deps · 🚀 release
 - Scopes de ce projet : `[<Feature1>]`, `[<Feature2>]`, … + transverses `[Shared]`, `[Navigation]`, `[Docs]`, `[Build]`
 - Bump de version : `🚀 Upgrades to v5.48.0 - build 672` (sans scope)
