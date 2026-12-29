@@ -170,7 +170,7 @@ L'app suit **au maximum** les normes de chaque OS : **Material 3** sur Android, 
 
 - Composant système d'abord : dialogue, feuille d'actions, menu, sélecteur de date, barre d'onglets et en-têtes natifs plutôt qu'une copie en JS dessinée pareil partout
 - Quand React Native n'expose pas le composant natif (ex. un dialogue Material à choix unique, que `Alert` ne sait pas faire), un petit TurboModule dans `shared/native/` l'ouvre, plutôt qu'un équivalent JS
-- Le thème natif Android hérite de `Theme.Material3.DayNight` et reçoit les couleurs du theme, pour que les composants système (dialogues, `Alert`) portent la marque
+- Le thème natif Android hérite de `Theme.Material3.DayNight` et reçoit les couleurs du theme, pour que les composants système (dialogues) portent la marque. Cela ne suffit pas pour `Alert`, qui garde l'ancien style : cf. [Alert en Material 3](#alert-en-material-3)
 - **Sur Android, Material 3 ou rien** : un composant natif à l'ancien style (AppCompat, Holo : en-tête sarcelle, boutons « CANCEL / OK » en capitales, `PopupMenu` gris carré) est refusé, même s'il est « natif ». Dans l'ordre :
   1. la variante Material 3 de la librairie React Native quand elle existe (`@react-native-community/datetimepicker` : `design="material"`)
   2. le composant de Google (`com.google.android.material`), branché par une vue native de l'app (cf. [Brancher un composant Material](#brancher-un-composant-material))
@@ -197,6 +197,42 @@ L'app suit **au maximum** les normes de chaque OS : **Material 3** sur Android, 
 Restent à la marque, identiques partout : recherche, filtres, boutons + / −, cartes, toast. Le bouton principal garde les couleurs de la marque, mais c'est celui de la plateforme.
 
 Ne jamais laisser un `Platform.OS === ...` enfoui profondément dans une logique métier : l'extraire dans une constante nommée ou un util.
+
+### Alert en Material 3
+
+`Alert` de React Native ouvre un `AlertDialog` AppCompat, pas un `MaterialAlertDialogBuilder`. Il lit donc `alertDialogTheme`, et non `materialAlertDialogTheme` : même avec un thème `Theme.Material3`, il s'affiche avec des coins presque carrés et un petit titre. Le thème suffit à le corriger, sans code Kotlin :
+
+```xml
+<!-- values/styles.xml -->
+<style name="BaseAppTheme" parent="Theme.Material3.DayNight.NoActionBar">
+    <item name="alertDialogTheme">@style/ThemeOverlay.App.Alert</item>
+    <!-- React Native draws the title with the activity's theme, not the dialog's. -->
+    <item name="android:windowTitleStyle">@style/MaterialAlertDialog.Material3.Title.Text</item>
+</style>
+
+<style name="ThemeOverlay.App.Alert" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+    <item name="android:windowBackground">@drawable/alert_background</item>
+</style>
+```
+
+`MaterialAlertDialogBuilder` dessine le fond arrondi en code. `Alert` ne passe pas par lui, il faut donc le fournir :
+
+```xml
+<!-- drawable/alert_background.xml -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="@dimen/mtrl_alert_dialog_background_inset_start"
+    android:insetTop="@dimen/mtrl_alert_dialog_background_inset_top"
+    android:insetRight="@dimen/mtrl_alert_dialog_background_inset_end"
+    android:insetBottom="@dimen/mtrl_alert_dialog_background_inset_bottom">
+    <shape android:shape="rectangle">
+        <corners android:radius="@dimen/m3_alert_dialog_corner_size" />
+        <solid android:color="?attr/colorSurfaceContainerHigh" />
+    </shape>
+</inset>
+```
+
+- Le changement est natif : il demande un rebuild Android
+- Si l'app a déjà un style pour `materialAlertDialogTheme` (couleurs des boutons), `ThemeOverlay.App.Alert` en hérite, pour que toutes les boîtes de dialogue se ressemblent
 
 ### Liquid Glass (iOS 26)
 
